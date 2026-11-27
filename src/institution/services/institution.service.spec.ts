@@ -51,10 +51,19 @@ describe('InstitutionService', () => {
 
   it('publica nombre, sigla y la ruta del logo; sin logo va null', async () => {
     expect(await service.findPublic()).toEqual({
-      name: 'Fundación Rescate Urbano', shortName: 'FRU', logoUrl: null,
+      name: 'Fundación Rescate Urbano', shortName: 'FRU', logoUrl: null, defaultDepartment: null,
     });
     repo.findOne.mockResolvedValue(saved({ logoFileName: 'logo_abc.png' }));
     expect((await service.findPublic()).logoUrl).toBe('/api/institution/logo/logo_abc.png');
+  });
+
+  it('publica y edita el departamento por defecto (T1.3); vacío lo quita', async () => {
+    repo.findOne.mockResolvedValue(saved({ defaultDepartment: 'LA_PAZ' as any }));
+    expect((await service.findPublic()).defaultDepartment).toBe('LA_PAZ');
+
+    repo.save.mockImplementation(async (data: any) => data);
+    expect((await service.update({ defaultDepartment: '' })).defaultDepartment).toBeNull();
+    expect((await service.update({ defaultDepartment: 'POTOSI' as any })).defaultDepartment).toBe('POTOSI');
   });
 
   it('al cambiar el nombre recorta espacios y una sigla vacía la borra', async () => {

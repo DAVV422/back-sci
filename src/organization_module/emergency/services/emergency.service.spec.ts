@@ -11,6 +11,7 @@ import { EmergencyService } from './emergency.service';
 import { TRANSFER_BRIEFING_KEYS } from '../transfer-briefing';
 import { EmergencyStateMachine } from './emergency-state-machine';
 import { EmergencyAccessService } from './emergency-access.service';
+import { EmergencyTypeService } from '../../emergency-type/services/emergency-type.service';
 import { EmergencyEntity } from '../entities/emergency.entity';
 import { ActionEntity } from '../../../incident_module/action/entities/action.entity';
 import { CreateEmergencyDto } from '../dto/create-emergency.dto';
@@ -26,6 +27,9 @@ describe('EmergencyService', () => {
     assertCommanderOrManager: jest.fn().mockResolvedValue(undefined),
     assertCanViewPatients: jest.fn().mockResolvedValue(undefined),
     isManagerOrAbove: jest.fn((role: string) => ['manager', 'admin', 'suadmin'].includes(role)),
+  };
+  const mockEmergencyTypeService = {
+    findOrCreate: jest.fn(async (name?: string) => ({ id: 'type-1', name: name?.trim() || 'Sin clasificar' })),
   };
   let service: EmergencyService;
   let queryBuilder: any;
@@ -60,6 +64,9 @@ describe('EmergencyService', () => {
     mockManager = {
       create: jest.fn(),
       save: jest.fn(),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+      query: jest.fn().mockResolvedValue([]),
+      find: jest.fn().mockResolvedValue([]),
     };
     queryRunner = {
       connect: jest.fn().mockResolvedValue(undefined),
@@ -86,6 +93,7 @@ describe('EmergencyService', () => {
         { provide: UserService, useValue: mockUserService },
         { provide: DataSource, useValue: mockDataSource },
         { provide: EmergencyAccessService, useValue: mockEmergencyAccessService },
+        { provide: EmergencyTypeService, useValue: mockEmergencyTypeService },
         EmergencyStateMachine,
       ],
     }).compile();
@@ -275,6 +283,8 @@ describe('EmergencyService', () => {
     beforeEach(() => {
       mockUserService.findOne.mockResolvedValue({ id: userId });
       mockRepo.save.mockImplementation(async (data: any) => data);
+      mockManager.create.mockImplementation((_entity: any, data: any) => ({ ...data }));
+      mockManager.save.mockImplementation(async (data: any) => data);
     });
 
     it('p → a: transición exitosa y registra acción de activación', async () => {
@@ -289,10 +299,8 @@ describe('EmergencyService', () => {
         ROLES.BASIC,
       );
 
-      expect(mockRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ state: EmergencyStatus.Active }),
-      );
-      expect(mockActionRepo.save).toHaveBeenCalledWith(
+      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Active });
+      expect(mockManager.save).toHaveBeenCalledWith(
         expect.objectContaining({ description: 'Emergencia activada' }),
       );
     });
@@ -310,7 +318,7 @@ describe('EmergencyService', () => {
           ROLES.BASIC,
         ),
       ).rejects.toThrow(BadRequestException);
-      expect(mockRepo.save).not.toHaveBeenCalled();
+      expect(mockManager.update).not.toHaveBeenCalled();
     });
 
     it('p → c sin motivo: lanza BadRequestException', async () => {
@@ -326,7 +334,7 @@ describe('EmergencyService', () => {
           ROLES.BASIC,
         ),
       ).rejects.toThrow(BadRequestException);
-      expect(mockRepo.save).not.toHaveBeenCalled();
+      expect(mockManager.update).not.toHaveBeenCalled();
     });
 
     it('p → c con motivo: transición exitosa y registra motivo en ActionEntity', async () => {
@@ -344,10 +352,8 @@ describe('EmergencyService', () => {
         ROLES.BASIC,
       );
 
-      expect(mockRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ state: EmergencyStatus.Canceled }),
-      );
-      expect(mockActionRepo.save).toHaveBeenCalledWith(
+      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Canceled });
+      expect(mockManager.save).toHaveBeenCalledWith(
         expect.objectContaining({
           description: 'Emergencia cancelada: Falso reporte',
         }),
@@ -369,7 +375,7 @@ describe('EmergencyService', () => {
           ROLES.BASIC,
         ),
       ).rejects.toThrow(BadRequestException);
-      expect(mockRepo.save).not.toHaveBeenCalled();
+      expect(mockManager.update).not.toHaveBeenCalled();
     });
 
     const complete201 = {
@@ -393,7 +399,7 @@ describe('EmergencyService', () => {
       await expect(
         service.changeState(emergencyId, { state: EmergencyStatus.Finished } as any, userId, ROLES.BASIC),
       ).rejects.toThrow('Evaluación inicial: Registrar la evaluación inicial; Formulario 201 F201-001: Objetivos');
-      expect(mockRepo.save).not.toHaveBeenCalled();
+      expect(mockManager.update).not.toHaveBeenCalled();
     });
 
     it('a → f con formularios finalizados: transición exitosa', async () => {
@@ -412,9 +418,7 @@ describe('EmergencyService', () => {
         ROLES.BASIC,
       );
 
-      expect(mockRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ state: EmergencyStatus.Finished }),
-      );
+      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Finished });
     });
 
     it('a → c con motivo: transición exitosa', async () => {
@@ -430,9 +434,7 @@ describe('EmergencyService', () => {
         ROLES.BASIC,
       );
 
-      expect(mockRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ state: EmergencyStatus.Canceled }),
-      );
+      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Canceled });
     });
 
     it('f → a con rol MANAGER: transición exitosa y registra reapertura', async () => {
@@ -447,10 +449,8 @@ describe('EmergencyService', () => {
         ROLES.MANAGER,
       );
 
-      expect(mockRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ state: EmergencyStatus.Active }),
-      );
-      expect(mockActionRepo.save).toHaveBeenCalledWith(
+      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Active });
+      expect(mockManager.save).toHaveBeenCalledWith(
         expect.objectContaining({ description: 'Emergencia reabierta' }),
       );
     });
@@ -468,7 +468,7 @@ describe('EmergencyService', () => {
           ROLES.BASIC,
         ),
       ).rejects.toThrow(ForbiddenException);
-      expect(mockRepo.save).not.toHaveBeenCalled();
+      expect(mockManager.update).not.toHaveBeenCalled();
     });
 
     it('f → c: lanza BadRequestException (transición no permitida)', async () => {
@@ -514,6 +514,224 @@ describe('EmergencyService', () => {
           ROLES.BASIC,
         ),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('changeState - historial de estados (T1.1)', () => {
+    const emergencyId = 'emg-hist';
+    const userId = 'user-hist';
+
+    beforeEach(() => {
+      mockManager.create.mockImplementation((_entity: any, data: any) => ({ ...data }));
+      mockManager.save.mockImplementation(async (data: any) => data);
+    });
+
+    it('fija el actor y el motivo en la transacción antes de cambiar el estado', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: emergencyId, state: EmergencyStatus.Active, form201: [], form207: [] });
+
+      await service.changeState(
+        emergencyId,
+        { state: EmergencyStatus.Canceled, cancellationReason: '  Falsa alarma ' } as any,
+        userId,
+        ROLES.MANAGER,
+      );
+
+      expect(queryRunner.startTransaction).toHaveBeenCalled();
+      expect(mockManager.query).toHaveBeenCalledWith(expect.stringContaining("set_config('sci.actor_id'"), [userId, 'Falsa alarma']);
+      const setConfigOrder = mockManager.query.mock.invocationCallOrder[0];
+      const updateOrder = mockManager.update.mock.invocationCallOrder[0];
+      expect(setConfigOrder).toBeLessThan(updateOrder);
+      expect(queryRunner.commitTransaction).toHaveBeenCalled();
+    });
+
+    it('sin cancelación no pasa motivo', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: emergencyId, state: EmergencyStatus.Pending, form201: [], form207: [] });
+
+      await service.changeState(emergencyId, { state: EmergencyStatus.Active, cancellationReason: 'x' } as any, userId, ROLES.MANAGER);
+
+      expect(mockManager.query).toHaveBeenCalledWith(expect.any(String), [userId, '']);
+    });
+
+    it('si falla la bitácora, revierte el cambio de estado', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: emergencyId, state: EmergencyStatus.Pending, form201: [], form207: [] });
+      mockManager.save.mockRejectedValue(new Error('db error'));
+
+      await expect(
+        service.changeState(emergencyId, { state: EmergencyStatus.Active } as any, userId, ROLES.MANAGER),
+      ).rejects.toThrow();
+      expect(mockManager.update).toHaveBeenCalled();
+      expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
+      expect(queryRunner.commitTransaction).not.toHaveBeenCalled();
+      expect(queryRunner.release).toHaveBeenCalled();
+    });
+
+    it('getStateHistory devuelve los cambios ordenados por hora', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: emergencyId });
+      mockRepo.manager = { find: jest.fn().mockResolvedValue([{ toState: 'p' }]) };
+
+      await expect(service.getStateHistory(emergencyId)).resolves.toEqual([{ toState: 'p' }]);
+      expect(mockRepo.manager.find).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        where: { emergency: { id: emergencyId } },
+        order: { occurredAt: 'ASC', createdAt: 'ASC' },
+      }));
+    });
+
+    it('getStateHistory de una emergencia inexistente es 404', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      await expect(service.getStateHistory('nope')).rejects.toThrow('Emergencia no encontrada.');
+    });
+  });
+
+  describe('catálogo de tipos (T1.2)', () => {
+    beforeEach(() => {
+      mockUserService.findOne.mockResolvedValue({ id: 'user-1' });
+      queryRunner.query.mockResolvedValue([{ next_val: 1 }]);
+      mockManager.create.mockImplementation((_entity: any, data: any) => ({ ...data }));
+      mockManager.save.mockImplementation(async (data: any) => ({ id: 'emg-1', ...data }));
+      mockRepo.findOne.mockResolvedValue({ id: 'emg-1' });
+    });
+
+    it('create resuelve el tipo en el catálogo y guarda type_id y el nombre canónico', async () => {
+      mockEmergencyTypeService.findOrCreate.mockResolvedValueOnce({ id: 'type-if', name: 'Incendio forestal' });
+
+      await service.create({ type: 'incendio  forestal' } as CreateEmergencyDto, 'user-1');
+
+      expect(mockEmergencyTypeService.findOrCreate).toHaveBeenCalledWith('incendio  forestal', mockManager);
+      expect(mockManager.save).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'Incendio forestal', typeId: 'type-if', name: 'Incendio forestal EMG-001' }),
+      );
+    });
+
+    it('update con type también pasa por el catálogo; sin type no lo toca', async () => {
+      jest.spyOn(service, 'findOne').mockResolvedValue({ id: 'emg-1', state: EmergencyStatus.Active } as any);
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+      mockEmergencyTypeService.findOrCreate.mockResolvedValueOnce({ id: 'type-r', name: 'Rescate' });
+
+      await service.update('emg-1', { type: 'rescate' } as any, 'u', ROLES.MANAGER);
+      expect(mockRepo.update).toHaveBeenCalledWith('emg-1', expect.objectContaining({ type: 'Rescate', typeId: 'type-r' }));
+
+      mockEmergencyTypeService.findOrCreate.mockClear();
+      await service.update('emg-1', { name: 'Otro' } as any, 'u', ROLES.MANAGER);
+      expect(mockEmergencyTypeService.findOrCreate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('zona administrativa (T1.3)', () => {
+    it('limpia municipio y distrito; vacío los borra', async () => {
+      jest.spyOn(service, 'findOne').mockResolvedValue({ id: 'emg-1', state: EmergencyStatus.Active } as any);
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+
+      await service.update('emg-1', { department: 'LA_PAZ', municipality: '  El   Alto ', district: '  ' } as any, 'u', ROLES.MANAGER);
+
+      expect(mockRepo.update).toHaveBeenCalledWith('emg-1', { department: 'LA_PAZ', municipality: 'El Alto', district: null });
+    });
+
+    it('el DTO rechaza un departamento fuera de la lista y acepta ninguno', async () => {
+      const { validate } = await import('class-validator');
+      const { plainToInstance } = await import('class-transformer');
+      const bad = await validate(plainToInstance(CreateEmergencyDto, { department: 'BUENOS_AIRES' }));
+      expect(bad.map((e) => e.property)).toContain('department');
+      expect(await validate(plainToInstance(CreateEmergencyDto, {}))).toHaveLength(0);
+      expect(await validate(plainToInstance(CreateEmergencyDto, { department: 'POTOSI', municipality: 'Uyuni' }))).toHaveLength(0);
+    });
+
+    it('sugiere sin distinguir tildes ni mayúsculas, la escritura más usada y por frecuencia', async () => {
+      mockRepo.query.mockResolvedValueOnce([
+        { value: 'El Alto', uses: '5' },
+        { value: 'el alto', uses: '1' },
+        { value: 'La Paz', uses: '2' },
+        { value: 'Achocalla', uses: '9' },
+      ]);
+
+      await expect(service.suggestZone('municipality', 'EL AL', 'LA_PAZ')).resolves.toEqual(['El Alto']);
+      expect(mockRepo.query).toHaveBeenCalledWith(expect.stringContaining('AND department = $1'), ['LA_PAZ']);
+    });
+
+    it('sin búsqueda devuelve los más usados; campo inválido es 400', async () => {
+      mockRepo.query.mockResolvedValueOnce([
+        { value: 'Distrito 4', uses: '1' },
+        { value: 'Distrito 1', uses: '3' },
+      ]);
+      await expect(service.suggestZone('district')).resolves.toEqual(['Distrito 1', 'Distrito 4']);
+      await expect(service.suggestZone('name' as any)).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('markArrival - primer arribo (T1.4)', () => {
+    const startedAt = new Date(Date.now() - 60 * 60 * 1000);
+    const emergencyBase = () => ({
+      id: 'emg-1', state: EmergencyStatus.Active, occurredAt: startedAt, timezone: 'America/La_Paz', firstArrivalAt: null as Date | null,
+    });
+    let txManager: any;
+
+    beforeEach(() => {
+      txManager = {
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+        create: jest.fn((_e: any, data: any) => ({ ...data })),
+        save: jest.fn(async (data: any) => data),
+      };
+      (service as any).dataSource.transaction = jest.fn(async (work: any) => work(txManager));
+    });
+
+    it('exige CI activo o manager+ (403 para el resto)', async () => {
+      jest.spyOn(service, 'findOne').mockResolvedValue(emergencyBase() as any);
+      mockEmergencyAccessService.assertCommanderOrManager.mockRejectedValueOnce(new ForbiddenException('sin permiso'));
+
+      await expect(service.markArrival('emg-1', {}, 'user-x', ROLES.BASIC)).rejects.toThrow(ForbiddenException);
+      expect(txManager.update).not.toHaveBeenCalled();
+    });
+
+    it('sin hora marca la del servidor y escribe la bitácora', async () => {
+      jest.spyOn(service, 'findOne').mockResolvedValue(emergencyBase() as any);
+      const before = Date.now();
+
+      await service.markArrival('emg-1', {}, 'user-1', ROLES.BASIC);
+
+      const [, , changes] = txManager.update.mock.calls[0];
+      expect(changes.firstArrivalAt.getTime()).toBeGreaterThanOrEqual(before);
+      expect(txManager.save).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringMatching(/^Arribo a la escena: \d\d:\d\d$/) }));
+    });
+
+    it('corregir a antes del inicio es 400', async () => {
+      jest.spyOn(service, 'findOne').mockResolvedValue(emergencyBase() as any);
+      const tooEarly = new Date(startedAt.getTime() - 60_000).toISOString();
+
+      await expect(service.markArrival('emg-1', { arrivedAt: tooEarly }, 'user-1', ROLES.MANAGER)).rejects.toThrow(
+        /anterior al inicio/,
+      );
+    });
+
+    it('más de 5 minutos en el futuro es 400', async () => {
+      jest.spyOn(service, 'findOne').mockResolvedValue(emergencyBase() as any);
+      const future = new Date(Date.now() + 10 * 60_000).toISOString();
+
+      await expect(service.markArrival('emg-1', { arrivedAt: future }, 'user-1', ROLES.MANAGER)).rejects.toThrow(/futuro/);
+    });
+
+    it('una corrección deja «Arribo corregido: antes → después»', async () => {
+      const marked = new Date(startedAt.getTime() + 20 * 60_000);
+      jest.spyOn(service, 'findOne').mockResolvedValue({ ...emergencyBase(), firstArrivalAt: marked } as any);
+
+      await service.markArrival('emg-1', { arrivedAt: new Date(startedAt.getTime() + 15 * 60_000).toISOString() }, 'u', ROLES.MANAGER);
+
+      expect(txManager.save).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringMatching(/^Arribo corregido: \d\d:\d\d → \d\d:\d\d$/) }));
+    });
+
+    it('null borra el arribo; sin arribo previo es 400', async () => {
+      jest.spyOn(service, 'findOne').mockResolvedValue({ ...emergencyBase(), firstArrivalAt: new Date() } as any);
+      await service.markArrival('emg-1', { arrivedAt: null }, 'u', ROLES.MANAGER);
+      expect(txManager.update).toHaveBeenCalledWith(EmergencyEntity, 'emg-1', { firstArrivalAt: null });
+
+      jest.spyOn(service, 'findOne').mockResolvedValue(emergencyBase() as any);
+      await expect(service.markArrival('emg-1', { arrivedAt: null }, 'u', ROLES.MANAGER)).rejects.toThrow(/no tiene un arribo/);
+    });
+
+    it('con la emergencia finalizada o cancelada no se marca', async () => {
+      for (const state of [EmergencyStatus.Finished, EmergencyStatus.Canceled]) {
+        jest.spyOn(service, 'findOne').mockResolvedValue({ ...emergencyBase(), state } as any);
+        await expect(service.markArrival('emg-1', {}, 'u', ROLES.MANAGER)).rejects.toThrow(BadRequestException);
+      }
+      expect(txManager.update).not.toHaveBeenCalled();
     });
   });
 
@@ -667,7 +885,7 @@ describe('EmergencyService', () => {
       await expect(
         service.changeState('emg-1', { state: EmergencyStatus.Active } as any, 'user-x', ROLES.BASIC),
       ).rejects.toThrow(ForbiddenException);
-      expect(mockRepo.save).not.toHaveBeenCalled();
+      expect(mockManager.update).not.toHaveBeenCalled();
     });
 
     it('update con rol informado exige CI activo o manager+', async () => {

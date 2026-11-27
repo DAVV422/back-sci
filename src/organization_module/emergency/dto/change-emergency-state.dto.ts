@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { EmergencyStatus } from '../enums/emergency-status.enum';
 
 export class ChangeEmergencyStateDto {
@@ -19,5 +19,6 @@ export class ChangeEmergencyStateDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(500, { message: '$property: máximo $constraint1 caracteres' })
   cancellationReason?: string;
 }

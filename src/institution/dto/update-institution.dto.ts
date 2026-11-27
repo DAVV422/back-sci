@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { Department } from '../../organization_module/emergency/enums/department.enum';
 
 const MAX = { message: '$property: máximo $constraint1 caracteres' };
 
@@ -18,4 +19,9 @@ export class UpdateInstitutionDto {
   @IsString()
   @MaxLength(40, MAX)
   shortName?: string;
+
+  @ApiProperty({ enum: Department, required: false, description: 'Departamento por defecto de las emergencias; vacío para quitarlo' })
+  @IsOptional()
+  @IsIn([...Object.values(Department), ''], { message: 'defaultDepartment: debe ser uno de los nueve departamentos' })
+  defaultDepartment?: Department | '';
 }

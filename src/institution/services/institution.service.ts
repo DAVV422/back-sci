@@ -18,6 +18,8 @@ export interface PublicInstitution {
   readonly shortName: string | null;
   /** Ruta del logo (`/api/institution/logo/<archivo>`) o `null` si no hay. */
   readonly logoUrl: string | null;
+  /** Departamento con el que se precarga la zona de una emergencia nueva (T1.3). */
+  readonly defaultDepartment: string | null;
 }
 
 /**
@@ -58,6 +60,7 @@ export class InstitutionService {
       name: institution.name,
       shortName: institution.shortName ?? null,
       logoUrl: institution.logoFileName ? `/api/institution/logo/${institution.logoFileName}` : null,
+      defaultDepartment: institution.defaultDepartment ?? null,
     };
   }
 
@@ -66,6 +69,7 @@ export class InstitutionService {
       const institution = await this.find();
       if (dto.name !== undefined) institution.name = dto.name.trim();
       if (dto.shortName !== undefined) institution.shortName = dto.shortName.trim() || null;
+      if (dto.defaultDepartment !== undefined) institution.defaultDepartment = dto.defaultDepartment || null;
       return await this.institutionRepository.save(institution);
     } catch (error) {
       handlerError(error, this.logger);

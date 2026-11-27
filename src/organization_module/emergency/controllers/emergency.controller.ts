@@ -9,6 +9,7 @@ import {
   Query,
   Patch,
   Post,
+  BadRequestException,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 
@@ -21,11 +22,20 @@ import {
   ChangeEmergencyStateDto,
   AssignCommanderDto,
   TransferCommandDto,
+  MarkArrivalDto,
 } from '../dto/';
-import { EmergencyService, PendingForms, TransferReadiness } from './../services/emergency.service';
+import {
+  EmergencyService,
+  PendingForms,
+  TransferReadiness,
+  ZONE_SUGGEST_FIELDS,
+  ZoneSuggestField,
+} from './../services/emergency.service';
+import { Department } from '../enums/department.enum';
 import { ApiResponse } from '../../../common/interfaces/responseMessage.interface';
 import { ROLES } from '../../../common/constants';
 import { EmergencyEntity } from '../entities/emergency.entity';
+import { EmergencyStateChangeEntity } from '../entities/emergency-state-change.entity';
 
 @ApiTags('Emergency')
 @ApiBearerAuth()
@@ -60,6 +70,26 @@ export class EmergencyController {
         limit: queryDto.limit ?? items.length,
         offset: queryDto.offset ?? 0,
       },
+    };
+  }
+
+  /** Autocompletado de municipio y distrito (T1.3): cualquier usuario con sesión. Antes de `:id`. */
+  @ApiQuery({ name: 'field', enum: ZONE_SUGGEST_FIELDS })
+  @ApiQuery({ name: 'department', enum: Department, required: false })
+  @ApiQuery({ name: 'search', type: 'string', required: false })
+  @Get('zones/suggest')
+  public async suggestZone(
+    @Query('field') field: ZoneSuggestField,
+    @Query('search') search?: string,
+    @Query('department') department?: string,
+  ): Promise<ApiResponse<string[]>> {
+    if (department && !Object.values(Department).includes(department as Department)) {
+      throw new BadRequestException('department: debe ser uno de los nueve departamentos.');
+    }
+    return {
+      success: true,
+      statusCode: 200,
+      data: await this.emergencyService.suggestZone(field, search ?? '', department),
     };
   }
 
@@ -112,6 +142,35 @@ export class EmergencyController {
         userId,
         userRole,
       ),
+    };
+  }
+
+  /** Primer arribo a la escena (T1.4): CI activo o manager+, con la emergencia abierta. */
+  @ApiParam({ name: 'id', type: 'string' })
+  @Patch(':id/arrival')
+  public async markArrival(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: MarkArrivalDto,
+    @GetUser('id') userId: string,
+    @GetUser('role') userRole: string,
+  ): Promise<ApiResponse<EmergencyEntity>> {
+    return {
+      success: true,
+      statusCode: 200,
+      data: await this.emergencyService.markArrival(id, dto, userId, userRole),
+    };
+  }
+
+  /** Línea de tiempo de estados: mismos permisos de lectura que la emergencia. */
+  @ApiParam({ name: 'id', type: 'string' })
+  @Get(':id/state-history')
+  public async stateHistory(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<ApiResponse<EmergencyStateChangeEntity[]>> {
+    return {
+      success: true,
+      statusCode: 200,
+      data: await this.emergencyService.getStateHistory(id),
     };
   }
 

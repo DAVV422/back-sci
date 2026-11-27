@@ -16,6 +16,7 @@ import {
   ChangeEmergencyStateDto,
   AssignCommanderDto,
   TransferCommandDto,
+  MarkArrivalDto,
 } from '../dto/';
 import { EmergencyEntity } from '../entities/emergency.entity';
 import { EmergencyStatus } from '../enums/emergency-status.enum';
@@ -42,6 +43,35 @@ import { RealtimeService } from '../../../notification/services/realtime.service
 import { NotificationService } from '../../../notification/services/notification.service';
 import { EmergencyAccessService } from './emergency-access.service';
 import { getAppTimezone } from '../../../config/timezone';
+import { setDbActor } from '../../../common/utils/db-actor.util';
+import { EmergencyStateChangeEntity } from '../entities/emergency-state-change.entity';
+import { EmergencyTypeService } from '../../emergency-type/services/emergency-type.service';
+import { cleanName, normalizeName } from '../../../common/utils/normalize-name.util';
+
+/** Campos de la zona administrativa con autocompletado (T1.3). */
+export const ZONE_SUGGEST_FIELDS = ['municipality', 'district'] as const;
+export type ZoneSuggestField = (typeof ZONE_SUGGEST_FIELDS)[number];
+
+/** Tolerancia de reloj para horas informadas por el cliente (arribo). */
+const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
+
+/** «14:22» en la zona horaria de la emergencia, para la bitácora. */
+function localTime(at: Date, timezone?: string): string {
+  try {
+    return new Intl.DateTimeFormat('es-BO', { timeZone: timezone || getAppTimezone(), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+  } catch {
+    return at.toISOString().slice(11, 16);
+  }
+}
+
+/** Municipio y distrito: espacios simples; vacío → `null` (así se borra al editar). */
+function cleanZone<T extends { municipality?: string | null; district?: string | null }>(dto: T): T {
+  const out = { ...dto };
+  for (const field of ZONE_SUGGEST_FIELDS) {
+    if (out[field] !== undefined) out[field] = cleanName(out[field]) || null;
+  }
+  return out;
+}
 
 /** Formularios abiertos de una emergencia, por código (sin datos de pacientes). */
 import { CloseBlocker, UNCLASSIFIED_TYPE, describeCloseBlockers, findCloseBlockers } from '../close-requirements';
@@ -71,6 +101,7 @@ export class EmergencyService {
     private readonly dataSource: DataSource,
     private readonly stateMachine: EmergencyStateMachine,
     private readonly emergencyAccessService: EmergencyAccessService,
+    private readonly emergencyTypeService: EmergencyTypeService,
     @Optional() private readonly realtimeService?: RealtimeService,
     @Optional() private readonly notificationService?: NotificationService,
   ) {}
@@ -136,7 +167,7 @@ export class EmergencyService {
       `[create] Iniciando creación de emergencia. userId=${userId}, name=${createEmergencyDto.name}`,
     );
     try {
-      const { ...createEmergency } = createEmergencyDto;
+      const createEmergency = cleanZone(createEmergencyDto);
       const userEntity = await this.userService.findOne(userId);
 
       const queryRunner = this.dataSource.createQueryRunner();
@@ -147,15 +178,20 @@ export class EmergencyService {
         // índice único del código (migración EmergencyCodeSequence).
         const result = await queryRunner.query(`SELECT nextval('emergency_code_seq') AS next_val`);
         const nextCode = `EMG-${String(result[0].next_val).padStart(3, '0')}`;
+        // Autor del alta en el historial de estados (fila NULL → p del trigger).
+        await setDbActor(queryRunner.manager, userEntity.id);
         // En terreno los segundos cuentan: nada es obligatorio al registrar. Lo que falte se completa
         // después y se exige al finalizar (ver findCloseBlockers).
         const now = new Date();
-        const type = createEmergency.type?.trim() || UNCLASSIFIED_TYPE;
+        // El tipo se resuelve en el catálogo (o se agrega): se guarda su id y su nombre canónico.
+        const emergencyType = await this.emergencyTypeService.findOrCreate(createEmergency.type, queryRunner.manager);
+        const type = emergencyType.name;
         const emergencyCreate: EmergencyEntity = queryRunner.manager.create(
           EmergencyEntity,
           {
             ...createEmergency,
             type,
+            typeId: emergencyType.id,
             name: createEmergency.name?.trim() || `${type === UNCLASSIFIED_TYPE ? 'Emergencia' : type} ${nextCode}`,
             date: createEmergency.date ?? (now.toISOString().slice(0, 10) as unknown as Date),
             hour: createEmergency.hour?.trim() || now.toISOString().slice(11, 16),
@@ -300,9 +336,15 @@ export class EmergencyService {
       }
       // La zona horaria queda fija desde la creación: no se acepta del cliente.
       const { timezone: _ignoredTimezone, ...updateEmergency } = updateEmergencyDto as UpdateEmergencyDto & { timezone?: string };
+      const changes: Partial<EmergencyEntity> = cleanZone(updateEmergency);
+      if (updateEmergency.type !== undefined) {
+        const emergencyType = await this.emergencyTypeService.findOrCreate(updateEmergency.type);
+        changes.type = emergencyType.name;
+        changes.typeId = emergencyType.id;
+      }
       const emergencyUpdated = await this.emergencyRepository.update(
         emergency.id,
-        updateEmergency,
+        changes,
       );
       if (emergencyUpdated.affected === 0) {
         this.logger.warn(`[update] No se modificó ningún registro. id=${id}`);
@@ -402,29 +444,43 @@ export class EmergencyService {
         }
       }
 
-      emergency.state = to;
-      await this.emergencyRepository.save(emergency);
-
       const actionDescription = this.buildTransitionActionDescription(
         from,
         to,
         changeStateDto,
       );
-      if (actionDescription) {
-        const user = await this.userService.findOne(userId);
-        const now = new Date();
-        await this.actionRepository.save(
-          this.actionRepository.create({
-            description: actionDescription,
-            date: now,
-            hour: `${String(now.getHours()).padStart(2, '0')}:${String(
-              now.getMinutes(),
-            ).padStart(2, '0')}`,
-            user,
-            emergency,
-          }),
-        );
+      const reason = to === EmergencyStatus.Canceled ? changeStateDto.cancellationReason?.trim() : null;
+
+      // Estado, historial (lo escribe el trigger con el actor y el motivo de la transacción) y
+      // bitácora van juntos: si algo falla, no queda un cambio de estado sin su registro.
+      const queryRunner = this.dataSource.createQueryRunner();
+      await queryRunner.connect();
+      await queryRunner.startTransaction();
+      try {
+        await setDbActor(queryRunner.manager, userId, reason);
+        await queryRunner.manager.update(EmergencyEntity, emergency.id, { state: to });
+        if (actionDescription) {
+          const now = new Date();
+          await queryRunner.manager.save(
+            queryRunner.manager.create(ActionEntity, {
+              description: actionDescription,
+              date: now,
+              hour: `${String(now.getHours()).padStart(2, '0')}:${String(
+                now.getMinutes(),
+              ).padStart(2, '0')}`,
+              user: { id: userId },
+              emergency: { id: emergency.id },
+            }),
+          );
+        }
+        await queryRunner.commitTransaction();
+      } catch (error) {
+        await queryRunner.rollbackTransaction();
+        throw error;
+      } finally {
+        await queryRunner.release();
       }
+      emergency.state = to;
 
       this.logger.log(`[changeState] Estado de emergencia cambiado con éxito: ${from} -> ${to}. id=${id}`);
       const label = ({ p: 'Pendiente', a: 'Activa', f: 'Finalizada', c: 'Cancelada' } as Record<string, string>)[to] ?? to;
@@ -442,6 +498,124 @@ export class EmergencyService {
     } catch (error) {
       handlerError(error, this.logger);
     }
+  }
+
+  /**
+   * Autocompletado de municipio o distrito a partir de lo ya registrado: hasta 10 valores, sin
+   * distinguir tildes ni mayúsculas, los más usados primero. De cada grupo se sugiere la escritura
+   * más frecuente. No hay tabla propia: si más adelante hace falta fusionar, se pasa a catálogo.
+   */
+  public async suggestZone(field: ZoneSuggestField, search = '', department?: string): Promise<string[]> {
+    if (!ZONE_SUGGEST_FIELDS.includes(field)) {
+      throw new BadRequestException(`field: debe ser ${ZONE_SUGGEST_FIELDS.join(' o ')}.`);
+    }
+    const params: unknown[] = [];
+    let byDepartment = '';
+    if (department) {
+      params.push(department);
+      byDepartment = `AND department = $1`;
+    }
+    const rows: { value: string; uses: string }[] = await this.emergencyRepository.query(
+      `SELECT ${field} AS value, COUNT(*) AS uses
+         FROM emergency
+        WHERE is_deleted = false AND ${field} IS NOT NULL ${byDepartment}
+        GROUP BY ${field}`,
+      params,
+    );
+    const term = normalizeName(search);
+    const groups = new Map<string, { total: number; best: string; bestUses: number }>();
+    for (const row of rows) {
+      const key = normalizeName(row.value);
+      if (!key || (term && !key.includes(term))) continue;
+      const uses = Number(row.uses);
+      const group = groups.get(key) ?? { total: 0, best: row.value, bestUses: 0 };
+      group.total += uses;
+      if (uses > group.bestUses) {
+        group.best = cleanName(row.value);
+        group.bestUses = uses;
+      }
+      groups.set(key, group);
+    }
+    return [...groups.values()]
+      .sort((a, b) => b.total - a.total || a.best.localeCompare(b.best))
+      .slice(0, 10)
+      .map((g) => g.best);
+  }
+
+  /**
+   * Hora de primer arribo a la escena (T1.4, decisión 39): la marcan y corrigen solo el CI activo y
+   * manager+, con la emergencia abierta. Sin `arrivedAt` toma la hora del servidor; con un valor la
+   * corrige; con `null` la borra. Recibe `userId` y `userRole` para servir también al lote móvil.
+   */
+  public async markArrival(
+    id: string,
+    dto: MarkArrivalDto,
+    userId: string,
+    userRole: string,
+  ): Promise<EmergencyEntity> {
+    this.logger.log(`[markArrival] id=${id}, userId=${userId}, arrivedAt=${dto.arrivedAt === undefined ? 'servidor' : dto.arrivedAt}`);
+    try {
+      const emergency = await this.findOne(id);
+      this.assertEditable(emergency);
+      await this.emergencyAccessService.assertCommanderOrManager(
+        emergency.id,
+        userId,
+        userRole,
+        'Solo el Comandante del Incidente o un usuario con rol Manager o superior puede marcar el arribo.',
+      );
+
+      const previous = emergency.firstArrivalAt ? new Date(emergency.firstArrivalAt) : null;
+      const arrivedAt = dto.arrivedAt === null ? null : dto.arrivedAt ? new Date(dto.arrivedAt) : new Date();
+      if (arrivedAt) {
+        const startedAt = emergency.occurredAt ? new Date(emergency.occurredAt) : null;
+        if (startedAt && arrivedAt.getTime() < startedAt.getTime()) {
+          throw new BadRequestException(
+            `La hora de arribo no puede ser anterior al inicio de la emergencia (${localTime(startedAt, emergency.timezone)}).`,
+          );
+        }
+        if (arrivedAt.getTime() > Date.now() + FUTURE_TOLERANCE_MS) {
+          throw new BadRequestException('La hora de arribo no puede estar en el futuro.');
+        }
+      } else if (!previous) {
+        throw new BadRequestException('La emergencia no tiene un arribo marcado.');
+      }
+
+      const tz = emergency.timezone;
+      const description = !arrivedAt
+        ? `Arribo borrado (estaba marcado a las ${localTime(previous, tz)})`
+        : previous
+          ? `Arribo corregido: ${localTime(previous, tz)} → ${localTime(arrivedAt, tz)}`
+          : `Arribo a la escena: ${localTime(arrivedAt, tz)}`;
+
+      await this.dataSource.transaction(async (manager) => {
+        await manager.update(EmergencyEntity, emergency.id, { firstArrivalAt: arrivedAt });
+        const now = new Date();
+        await manager.save(
+          manager.create(ActionEntity, {
+            description,
+            date: now,
+            hour: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+            user: { id: userId },
+            emergency: { id: emergency.id },
+          }),
+        );
+      });
+      this.logger.log(`[markArrival] ${description}. id=${id}`);
+      this.realtimeService?.notifyEmergency(emergency.id, 'emergency', 'update', emergency.id);
+      return await this.findOne(id);
+    } catch (error) {
+      handlerError(error, this.logger);
+    }
+  }
+
+  /** Cambios de estado de la emergencia, del alta en adelante (los escribe un trigger). */
+  public async getStateHistory(id: string): Promise<EmergencyStateChangeEntity[]> {
+    const exists = await this.emergencyRepository.findOne({ where: { id, isDeleted: false }, select: ['id'] });
+    if (!exists) throw new NotFoundException('Emergencia no encontrada.');
+    return this.emergencyRepository.manager.find(EmergencyStateChangeEntity, {
+      where: { emergency: { id } },
+      order: { occurredAt: 'ASC', createdAt: 'ASC' },
+    });
   }
 
   public async delete(id: string): Promise<ApiResponse<null>> {

@@ -1,4 +1,5 @@
 import {
+  Optional,
   Injectable,
   Logger,
   NotFoundException,
@@ -9,6 +10,7 @@ import { Repository } from 'typeorm';
 import { CreateEquipmentDto } from '../dto/create-equipment.dto';
 import { UpdateEquipmentDto } from '../dto/update-equipment.dto';
 import { EquipmentEntity } from '../entities/equipment.entity';
+import { EmergencyTypeService } from '../../emergency-type/services/emergency-type.service';
 import { handlerError } from '../../../common/utils/handlerError.utils';
 import { QueryDto } from '../../../common/dto/query.dto';
 import {
@@ -23,7 +25,14 @@ export class EquipmentService {
   constructor(
     @InjectRepository(EquipmentEntity)
     private readonly equipmentRepository: Repository<EquipmentEntity>,
+    @Optional() private readonly emergencyTypeService?: EmergencyTypeService,
   ) {}
+
+  /** Los tipos de uso pasan por el catálogo de tipos (T1.2), así la fusión y el renombrado los encuentran. */
+  private async canonicalTypes<T extends { emergencyTypes?: string[] }>(dto: T): Promise<T> {
+    if (!dto.emergencyTypes || !this.emergencyTypeService) return dto;
+    return { ...dto, emergencyTypes: await this.emergencyTypeService.canonicalNames(dto.emergencyTypes) };
+  }
 
   public async create(
     createEquipmentDto: CreateEquipmentDto,
@@ -34,7 +43,7 @@ export class EquipmentService {
           'La cantidad disponible no puede superar la cantidad total.',
         );
       const equipment_created =
-        this.equipmentRepository.create(createEquipmentDto);
+        this.equipmentRepository.create(await this.canonicalTypes(createEquipmentDto));
       await this.equipmentRepository.save(equipment_created);
       return equipment_created;
     } catch (error) {
@@ -51,7 +60,7 @@ export class EquipmentService {
       // El stock disponible lo administran el despacho y la devolución de recursos:
       // no se acepta del cliente. Si cambia el total, el disponible se ajusta por la diferencia.
       const { availableQuantity: _ignored, totalQuantity, ...data } =
-        updateEquipmentDto;
+        await this.canonicalTypes(updateEquipmentDto);
       const changes: Partial<EquipmentEntity> = { ...data };
       if (totalQuantity !== undefined && totalQuantity !== equipment.totalQuantity) {
         const deployed = equipment.totalQuantity - equipment.availableQuantity;

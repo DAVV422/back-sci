@@ -17,9 +17,11 @@ import { Form207Entity } from '../../../victim_registry_module/form-207/entities
 import { EmergencyStatus } from '../enums/emergency-status.enum';
 import { InitialAssessmentEntity } from './initial-assessment.entity';
 import { DEFAULT_APP_TIMEZONE } from '../../../config/timezone';
+import { Department } from '../enums/department.enum';
 
 @Entity({ name: 'emergency' })
 @Index('idx_emergency_occurred_at', ['occurredAt'])
+@Index('idx_emergency_zone', ['department', 'municipality'])
 export class EmergencyEntity extends BaseEntity {
   @Column({
     name: 'code',
@@ -57,8 +59,37 @@ export class EmergencyEntity extends BaseEntity {
   /** No es columna: lo agrega `EmergencyService.findAll` (víctimas distintas en sus F207). */
   victimsCount?: number;
 
+  /**
+   * Nombre visible del tipo, copiado del catálogo (`emergency_type`). Lo mantiene el servicio: al
+   * registrar o editar se resuelve con `EmergencyTypeService.findOrCreate`, y la fusión y el
+   * renombrado lo actualizan en bloque. Se conserva para el listado, la impresión y el móvil.
+   */
   @Column({ name: 'type', type: 'varchar', length: 50, nullable: false })
   type: string;
+
+  /** Tipo del catálogo: la fuente para los reportes por tipo (T1.2). */
+  @Index('idx_emergency_type_id')
+  @Column({ name: 'type_id', type: 'uuid', nullable: true })
+  typeId?: string | null;
+
+  /** Zona administrativa (T1.3): uno de los nueve departamentos. Opcional (decisión 38). */
+  @Column({ name: 'department', type: 'varchar', length: 20, nullable: true })
+  department?: Department | null;
+
+  /** Texto libre; el autocompletado sugiere la forma ya usada. */
+  @Column({ name: 'municipality', type: 'varchar', length: 100, nullable: true })
+  municipality?: string | null;
+
+  /** Texto libre, no depende del municipio (plan 11, decisión 8). */
+  @Column({ name: 'district', type: 'varchar', length: 100, nullable: true })
+  district?: string | null;
+
+  /**
+   * Cuándo llegó la primera unidad a la escena (T1.4). Explícito, no derivado: lo marca el CI o
+   * manager+ con «Marcar arribo». Base del tiempo de respuesta.
+   */
+  @Column({ name: 'first_arrival_at', type: 'timestamptz', nullable: true })
+  firstArrivalAt?: Date | null;
 
   @Column({
     name: 'coordinates',

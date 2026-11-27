@@ -15,6 +15,8 @@ import { DataFireController } from './controllers/dataFire.controller';
 import { DataFireService } from './services/dataFire.service';
 import { AttendEntity } from '../attends/entities/attends.entity';
 import { ChargeEntity } from '../../sci_module/charges/entities/charges.entity';
+import { EmergencyStateChangeEntity } from './entities/emergency-state-change.entity';
+import { EmergencyTypeModule } from '../emergency-type/emergency-type.module';
 
 @Module({
   imports: [
@@ -25,8 +27,10 @@ import { ChargeEntity } from '../../sci_module/charges/entities/charges.entity';
       ActionEntity,
       AttendEntity,
       ChargeEntity,
+      EmergencyStateChangeEntity,
     ]),
     forwardRef(() => UserModule),
+    EmergencyTypeModule,
   ],
   controllers: [
     EmergencyController,

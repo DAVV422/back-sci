@@ -2,21 +2,15 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { HealthFacilityEntity } from '../entities/health-facility.entity';
+import { cleanName, normalizeName } from '../../../common/utils/normalize-name.util';
 
 export const HEALTH_FACILITY_NAME_MAX = 150;
 
-/** Espacios simples y sin bordes: lo que se guarda como nombre visible. */
-export function cleanFacilityName(name: string): string {
-  return (name ?? '').trim().replace(/\s+/g, ' ');
-}
+/** Nombre visible de un centro (ver `cleanName`). */
+export const cleanFacilityName = cleanName;
 
-/** Clave de comparación: minúsculas y sin tildes. */
-export function normalizeFacilityName(name: string): string {
-  return cleanFacilityName(name)
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase();
-}
+/** Clave de comparación de un centro (ver `normalizeName`). */
+export const normalizeFacilityName = normalizeName;
 
 @Injectable()
 export class HealthFacilityService {
