@@ -2,7 +2,7 @@ import { Column, Entity, Index, ManyToOne } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { UserEntity } from '../../../user/entities/user.entity';
 import { EmergencyEntity } from '../../emergency/entities/emergency.entity';
-import { ChargeEntity } from 'src/sci_module/charges/entities/charges.entity';
+import { ChargeEntity } from '../../../sci_module/charges/entities/charges.entity';
 
 @Entity({ name: 'attend' })
 @Index('idx_attend_occurred_at', ['occurredAt'])
