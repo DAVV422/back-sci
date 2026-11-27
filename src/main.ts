@@ -13,6 +13,7 @@ import { TraceIdMiddleware } from './common/middleware/trace-id.middleware';
 import helmet from 'helmet';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { assertProductionConfig } from './config/production-check';
+import { VALIDATION_OPTIONS } from './common/validation/validation-options';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
@@ -42,15 +43,8 @@ async function bootstrap() {
   app.useGlobalFilters(new HttpExceptionFilter()); // Format all errors consistently
   app.setGlobalPrefix('api'); // Set the global prefix for all routes
   app.enableCors(getCorsOptions()); // Enable CORS
-  app.useGlobalPipes(
-    new ValidationPipe({
-      // Descarta las propiedades que el DTO no declara (antes se aceptaban y llegaban a la base).
-      whitelist: true,
-      transformOptions: {
-        enableImplicitConversion: true,
-      },
-    }),
-  ); // Enable validation
+  // Las mismas opciones valida el lote de sincronización (`SyncService`): ver validation-options.ts.
+  app.useGlobalPipes(new ValidationPipe(VALIDATION_OPTIONS));
 
   const reflector = app.get('Reflector');
   app.useGlobalInterceptors(new ClassSerializerInterceptor(reflector)); // Enable transformation

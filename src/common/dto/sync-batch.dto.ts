@@ -67,11 +67,35 @@ export class SyncBatchDto {
   operations: SyncOperationDto[];
 }
 
+/**
+ * Códigos de error del lote. El móvil decide con ellos qué hacer con cada operación de su cola:
+ * reintentar (`EMERGENCY_CHECK_FAILED`, `OPERATION_FAILED`), avisar y descartar (el resto), o
+ * guardarla como respaldo local (`SYNC_CONFLICT_EMERGENCY_CLOSED`).
+ */
+export enum SyncErrorCode {
+  /** La emergencia se cerró mientras el teléfono no tenía conexión. */
+  EmergencyClosed = 'SYNC_CONFLICT_EMERGENCY_CLOSED',
+  /** El `payload` no cumple el DTO del endpoint equivalente; ver `details`. */
+  ValidationError = 'VALIDATION_ERROR',
+  /** La combinación entidad/acción no existe en el lote. */
+  UnsupportedOperation = 'UNSUPPORTED_OPERATION',
+  /** Una edición llegó sin `payload.id`. */
+  MissingId = 'MISSING_ID',
+  /** La emergencia indicada no existe. */
+  EmergencyNotFound = 'EMERGENCY_NOT_FOUND',
+  /** No se pudo comprobar el estado de la emergencia: conviene reintentar. */
+  EmergencyCheckFailed = 'EMERGENCY_CHECK_FAILED',
+  /** El servicio rechazó la operación (permisos, reglas de negocio); el mensaje va en `details`. */
+  OperationFailed = 'OPERATION_FAILED',
+}
+
 export interface SyncOperationResult {
   clientGeneratedId: string;
   entity: string;
   action: string;
   status: 'success' | 'conflict' | 'error';
   serverId?: string;
-  error?: string;
+  error?: SyncErrorCode;
+  /** Detalle legible: campos inválidos o el mensaje del servicio. */
+  details?: string[];
 }
