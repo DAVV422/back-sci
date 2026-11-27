@@ -26,6 +26,7 @@ import {
 import { UserEntity } from '../entities/user.entity';
 import { RefreshTokenEntity } from '../../auth/entities/refresh-token.entity';
 import { handlerError } from '../../common/utils/handlerError.utils';
+import { setDbActor } from '../../common/utils/db-actor.util';
 import { QueryDto } from '../../common/dto/query.dto';
 import {
   ApiResponse,
@@ -241,6 +242,7 @@ export class UserService {
     createUserDto: CreateUserDto,
     currentUserRole?: string,
     file?: Express.Multer.File,
+    actorId?: string,
   ): Promise<UserEntity> {
     if (createUserDto.role && typeof createUserDto.role === 'string') {
       createUserDto.role = (createUserDto.role as string).toLowerCase() as ROLES;
@@ -278,7 +280,7 @@ export class UserService {
       // propósito. Si la cuenta nace sin activar, la contraseña la elegirá la persona al activarla.
       const mustChangePassword = isActive && (createUserDto.mustChangePassword ?? true);
 
-      await this.userRepository.save({
+      await this.writeWithActor(actorId, (repo) => repo.save({
         ...createUserDto,
         isActive,
         isOperational,
@@ -286,7 +288,7 @@ export class UserService {
         // Si nace activa, ya entró en funcionamiento: así no se confunde más adelante con una
         // cuenta pendiente si alguien la suspende.
         activatedAt: isActive ? new Date() : null,
-      });
+      }));
 
       const created = await this.findOneBy({ key: 'email', value: createUserDto.email });
 
@@ -440,6 +442,22 @@ export class UserService {
     this.logger.log(`[enviarInvitacion] Invitación enviada (${motivo}). userId=${user.id}`);
   }
 
+  /**
+   * Escribe el usuario con el actor fijado en la transacción, para que el trigger del historial de
+   * disponibilidad (`user_availability_change`, T1.6) sepa quién cambió `is_operational`. Sin actor
+   * (seeder, pruebas) escribe directo: la fila del historial se crea igual, sin `changed_by`.
+   */
+  private async writeWithActor<T>(
+    actorId: string | undefined,
+    write: (repo: Repository<UserEntity>) => Promise<T>,
+  ): Promise<T> {
+    if (!actorId) return write(this.userRepository);
+    return this.userRepository.manager.transaction(async (manager) => {
+      await setDbActor(manager, actorId);
+      return write(manager.getRepository(UserEntity));
+    });
+  }
+
   public async findOne(id: string, currentUserRole?: string): Promise<UserEntity> {
     this.logger.log(`[findOne] Buscando usuario por ID. id=${id}`);
     try {
@@ -487,6 +505,7 @@ export class UserService {
     updateUserDto: UpdateUserDto,
     currentUserRole?: string,
     file?: Express.Multer.File,
+    actorId?: string,
   ): Promise<UserEntity> {
     if (updateUserDto.role && typeof updateUserDto.role === 'string') {
       updateUserDto.role = (updateUserDto.role as string).toLowerCase() as ROLES;
@@ -544,10 +563,7 @@ export class UserService {
         allowedUpdates.activatedAt = new Date();
       }
 
-      const userUpdated = await this.userRepository.update(
-        user.id,
-        allowedUpdates,
-      );
+      const userUpdated = await this.writeWithActor(actorId, (repo) => repo.update(user.id, allowedUpdates));
       if (userUpdated.affected === 0) {
         this.logger.warn(`[update] Usuario no actualizado. id=${id}`);
         throw new NotFoundException('Usuario no actualizado.');
@@ -641,6 +657,7 @@ export class UserService {
     id: string,
     updateUserStatusDto: UpdateUserStatusDto,
     currentUserRole?: string,
+    actorId?: string,
   ): Promise<UserEntity> {
     const operationalValue =
       updateUserStatusDto.isOperational !== undefined
@@ -653,9 +670,9 @@ export class UserService {
       if (user.role === ROLES.SUADMIN && currentUserRole?.toLowerCase() !== ROLES.SUADMIN) {
         throw new ForbiddenException('No tienes permisos para modificar a un usuario Super Administrador.');
       }
-      const userUpdated = await this.userRepository.update(id, {
-        isOperational: operationalValue,
-      });
+      const userUpdated = await this.writeWithActor(actorId, (repo) =>
+        repo.update(id, { isOperational: operationalValue }),
+      );
       if (userUpdated.affected === 0) {
         this.logger.warn(`[updateStatus] No se pudo cambiar estado operativo. id=${id}`);
         throw new BadRequestException(

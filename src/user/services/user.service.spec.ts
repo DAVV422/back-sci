@@ -288,6 +288,19 @@ describe('UserService - updateStatus', () => {
       service.updateStatus('uuid', { isOperational: false }),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('with an actor, sets sci.actor_id inside the transaction for the availability history (T1.6)', async () => {
+    jest.spyOn(service, 'findOne').mockResolvedValue({ id: 'uuid', isOperational: true } as UserEntity);
+    const txRepo = { update: jest.fn().mockResolvedValue({ affected: 1 }) };
+    const txManager = { query: jest.fn().mockResolvedValue([]), getRepository: jest.fn(() => txRepo) };
+    mockRepo.manager = { transaction: jest.fn(async (work: any) => work(txManager)) };
+
+    await service.updateStatus('uuid', { isOperational: false }, 'manager', 'actor-1');
+
+    expect(txManager.query).toHaveBeenCalledWith(expect.stringContaining("set_config('sci.actor_id'"), ['actor-1', '']);
+    expect(txRepo.update).toHaveBeenCalledWith('uuid', { isOperational: false });
+    expect(mockRepo.update).not.toHaveBeenCalled();
+  });
 });
 
 describe('UserService - updateProfile', () => {

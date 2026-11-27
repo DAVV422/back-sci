@@ -58,13 +58,14 @@ export class UserController {
   @ApiConsumes('multipart/form-data', 'application/json')
   async createUser(
     @GetUser('role') currentUserRole: string,
+    @GetUser('id') actorId: string,
     @Body() createUserDto: CreateUserDto,
     @UploadedFile() file?: Express.Multer.File,
   ): Promise<ApiResponse<UserEntity>> {
     return {
       success: true,
       statusCode: 201,
-      data: await this.userService.createUser(createUserDto, currentUserRole, file),
+      data: await this.userService.createUser(createUserDto, currentUserRole, file, actorId),
     };
   }
 
@@ -246,6 +247,7 @@ export class UserController {
   @ApiConsumes('multipart/form-data', 'application/json')
   public async update(
     @GetUser('role') currentUserRole: string,
+    @GetUser('id') actorId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateUserDto: UpdateUserDto,
     @UploadedFile() file?: Express.Multer.File,
@@ -253,7 +255,7 @@ export class UserController {
     return {
       success: true,
       statusCode: 200,
-      data: await this.userService.update(id, updateUserDto, currentUserRole, file),
+      data: await this.userService.update(id, updateUserDto, currentUserRole, file, actorId),
     };
   }
 
@@ -278,6 +280,7 @@ export class UserController {
   @Patch('status/:id')
   public async updateStatus(
     @GetUser('role') currentUserRole: string,
+    @GetUser('id') actorId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateUserStatusDto: UpdateUserStatusDto,
   ): Promise<ApiResponse<UserEntity>> {
@@ -285,7 +288,7 @@ export class UserController {
       success: true,
       statusCode: 200,
       message: 'Estado del usuario actualizado.',
-      data: await this.userService.updateStatus(id, updateUserStatusDto, currentUserRole),
+      data: await this.userService.updateStatus(id, updateUserStatusDto, currentUserRole, actorId),
     };
   }
 
