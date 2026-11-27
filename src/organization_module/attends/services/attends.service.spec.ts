@@ -18,8 +18,15 @@ describe('AttendService', () => {
   let mockEmergencyService: any;
   let mockAttendRepo: any;
   let mockChargeService: any;
+  let mockTx: any;
 
   beforeEach(async () => {
+    // Liberar y anular escriben el attend y la bitácora en una transacción.
+    mockTx = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+      create: jest.fn((_entity: any, data: any) => data),
+      save: jest.fn(async (data: any) => data),
+    };
     mockEmergencyService = {
       findOne: jest.fn(),
       assertEditable: jest.fn(),
@@ -37,6 +44,7 @@ describe('AttendService', () => {
       save: jest.fn(async (data: any) => ({ id: 'att-1', ...data })),
       update: jest.fn().mockResolvedValue({ affected: 1 }),
       find: jest.fn(),
+      manager: { transaction: jest.fn(async (work: any) => work(mockTx)) },
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -318,7 +326,7 @@ describe('AttendService', () => {
       await expect(service.delete('att-1')).rejects.toThrow(
         'La emergencia está finalizada. No se permiten ediciones.',
       );
-      expect(mockAttendRepo.update).not.toHaveBeenCalled();
+      expect(mockTx.update).not.toHaveBeenCalled();
     });
 
     it('permite eliminar asistencia de emergencia activa', async () => {
@@ -330,10 +338,112 @@ describe('AttendService', () => {
 
       const result = await service.delete('att-1');
 
-      expect(mockAttendRepo.update).toHaveBeenCalledWith('att-1', {
-        isDeleted: true,
-      });
+      expect(mockTx.update).toHaveBeenCalledWith(AttendEntity, 'att-1', { isDeleted: true });
       expect(result.success).toBe(true);
+    });
+
+    it('anular deja en la bitácora que fue una asignación anulada (T1.7)', async () => {
+      mockAttendRepo.findOne.mockResolvedValue({
+        id: 'att-1',
+        user: { id: 'u-2', name: 'Ana', lastName: 'Rojas' },
+        charge: { name: 'Equipo de Ataque' },
+        emergency: { id: 'emg-1', state: EmergencyStatus.Active },
+      });
+
+      await service.delete('att-1', 'ci-1', 'manager');
+
+      expect(mockTx.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: 'Asignación anulada: Ana Rojas (Equipo de Ataque)',
+          user: { id: 'ci-1' },
+          emergency: { id: 'emg-1' },
+        }),
+      );
+    });
+  });
+
+  describe('release - liberar distinto de anular (T1.7)', () => {
+    const member = (overrides: object = {}) => ({
+      id: 'att-1',
+      isActive: true,
+      chargeSystemName: 'attack_team',
+      occurredAt: new Date('2026-11-27T10:00:00Z'),
+      user: { id: 'u-2', name: 'Ana', lastName: 'Rojas' },
+      charge: { name: 'Equipo de Ataque' },
+      emergency: { id: 'emg-1', state: EmergencyStatus.Active },
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-11-27T18:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
+      mockEmergencyService.assertEditable.mockReturnValue(undefined);
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('desactiva la asignación (sin borrarla) con la hora enviada y escribe la bitácora', async () => {
+      mockAttendRepo.findOne.mockResolvedValue(member());
+
+      await service.release('att-1', { releasedAt: '2026-11-27T17:30:00Z' }, 'ci-1', 'manager');
+
+      expect(mockTx.update).toHaveBeenCalledWith(AttendEntity, 'att-1', {
+        isActive: false,
+        releasedAt: new Date('2026-11-27T17:30:00Z'),
+      });
+      expect(mockTx.update).not.toHaveBeenCalledWith(AttendEntity, 'att-1', expect.objectContaining({ isDeleted: true }));
+      expect(mockTx.save).toHaveBeenCalledWith(
+        expect.objectContaining({ description: 'Liberado: Ana Rojas (Equipo de Ataque)', user: { id: 'ci-1' } }),
+      );
+    });
+
+    it('sin hora, usa la del servidor', async () => {
+      mockAttendRepo.findOne.mockResolvedValue(member());
+
+      await service.release('att-1', {}, 'ci-1', 'manager');
+
+      expect(mockTx.update).toHaveBeenCalledWith(AttendEntity, 'att-1', {
+        isActive: false,
+        releasedAt: new Date('2026-11-27T18:00:00Z'),
+      });
+    });
+
+    it('no libera al CI activo: se reemplaza con el traspaso de mando', async () => {
+      mockAttendRepo.findOne.mockResolvedValue(member({ chargeSystemName: 'incident_commander' }));
+
+      await expect(service.release('att-1', {}, 'ci-1', 'manager')).rejects.toThrow('traspaso de mando');
+      expect(mockTx.update).not.toHaveBeenCalled();
+    });
+
+    it('rechaza liberar a alguien ya liberado', async () => {
+      mockAttendRepo.findOne.mockResolvedValue(member({ isActive: false }));
+
+      await expect(service.release('att-1', {}, 'ci-1', 'manager')).rejects.toThrow('ya fue liberada');
+    });
+
+    it('rechaza una hora anterior a la asignación', async () => {
+      mockAttendRepo.findOne.mockResolvedValue(member());
+
+      await expect(
+        service.release('att-1', { releasedAt: '2026-11-27T09:00:00Z' }, 'ci-1', 'manager'),
+      ).rejects.toThrow('anterior a la asignación');
+      expect(mockTx.update).not.toHaveBeenCalled();
+    });
+
+    it('rechaza una hora en el futuro (más allá de la tolerancia de reloj)', async () => {
+      mockAttendRepo.findOne.mockResolvedValue(member());
+
+      await expect(
+        service.release('att-1', { releasedAt: '2026-11-27T18:30:00Z' }, 'ci-1', 'manager'),
+      ).rejects.toThrow('futuro');
+    });
+
+    it('no permite liberar con la emergencia cerrada', async () => {
+      mockAttendRepo.findOne.mockResolvedValue(member({ emergency: { id: 'emg-1', state: EmergencyStatus.Finished } }));
+      mockEmergencyService.assertEditable.mockImplementation(() => {
+        throw new BadRequestException('La emergencia está finalizada. No se permiten ediciones.');
+      });
+
+      await expect(service.release('att-1', {}, 'ci-1', 'manager')).rejects.toThrow('finalizada');
+      expect(mockTx.update).not.toHaveBeenCalled();
     });
   });
 

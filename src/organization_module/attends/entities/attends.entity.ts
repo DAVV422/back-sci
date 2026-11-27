@@ -27,6 +27,13 @@ export class AttendEntity extends BaseEntity {
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
 
+  /**
+   * Hora real de la liberación (desmovilización). El trigger de `organization_change` la usa como
+   * momento del evento `released`; nula si sigue activo o si se liberó antes de existir la columna.
+   */
+  @Column({ name: 'released_at', type: 'timestamptz', nullable: true })
+  releasedAt?: Date | null;
+
   @Column({
     name: 'charge_system_name',
     type: 'varchar',

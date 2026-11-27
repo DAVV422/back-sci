@@ -703,9 +703,12 @@ export class EmergencyService {
           );
         }
 
-        // 4. Sellar periodo del CI anterior: isActive = false (mantiene historial del periodo)
+        // 4. Sellar periodo del CI anterior: isActive = false (mantiene historial del periodo).
+        //    `releasedAt` es la hora de salida que usa la casilla 14 (T1.7).
+        const handoverAt = new Date();
         if (currentActiveCI) {
           currentActiveCI.isActive = false;
+          currentActiveCI.releasedAt = handoverAt;
           await queryRunner.manager.save(currentActiveCI);
         }
 
@@ -723,6 +726,7 @@ export class EmergencyService {
         );
         if (existingAttendNewCI) {
           existingAttendNewCI.isActive = false;
+          existingAttendNewCI.releasedAt = handoverAt;
           await queryRunner.manager.save(existingAttendNewCI);
         }
 

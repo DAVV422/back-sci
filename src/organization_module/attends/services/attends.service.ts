@@ -8,10 +8,12 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 
 import { CreateAttendDto } from '../dto/create-attend.dto';
 import { UpdateAttendDto } from '../dto/update-attend.dto';
+import { ReleaseAttendDto } from '../dto/release-attend.dto';
+import { ActionEntity } from '../../../incident_module/action/entities/action.entity';
 import { AttendEntity } from '../entities/attends.entity';
 import { OrganizationChangeEntity } from '../entities/organization-change.entity';
 import { handlerError } from '../../../common/utils/handlerError.utils';
@@ -22,6 +24,13 @@ import { ChargeService } from '../../../sci_module/charges/services/charge.servi
 import { ROLES } from '../../../common/constants';
 import { RealtimeService } from '../../../notification/services/realtime.service';
 import { NotificationService } from '../../../notification/services/notification.service';
+
+/** Tolerancia de reloj para una hora de liberación enviada por el cliente. */
+const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
+
+const personOf = (attend: AttendEntity): string =>
+  `${attend.user?.name ?? ''} ${attend.user?.lastName ?? ''}`.trim() || 'Sin nombre';
+const chargeOf = (attend: AttendEntity): string => attend.charge?.name ?? 'sin cargo';
 
 @Injectable()
 export class AttendService {
@@ -266,11 +275,19 @@ export class AttendService {
         );
       }
 
-      const deletedAttend = await this.attendRepository.update(attend.id, {
-        isDeleted: true,
+      // Anular es para una asignación hecha por error (queda `removed` en la casilla 14). Quien
+      // terminó su trabajo se libera con `release`.
+      await this.attendRepository.manager.transaction(async (manager) => {
+        const deletedAttend = await manager.update(AttendEntity, attend.id, { isDeleted: true });
+        if (deletedAttend.affected === 0)
+          throw new BadRequestException('Asistencia no eliminada.');
+        await this.logAction(
+          manager,
+          attend,
+          requesterId,
+          `Asignación anulada: ${personOf(attend)} (${chargeOf(attend)})`,
+        );
       });
-      if (deletedAttend.affected === 0)
-        throw new BadRequestException('Asistencia no eliminada.');
       this.logger.log(`[delete] Asistencia eliminada exitosamente. id=${id}`);
       this.realtimeService?.notifyEmergency(attend.emergency?.id, 'attend', 'delete', attend.id);
       return {
@@ -282,6 +299,83 @@ export class AttendService {
     } catch (error) {
       handlerError(error, this.logger);
     }
+  }
+
+  /**
+   * Libera (desmoviliza) a una persona: deja de estar en el organigrama vigente, pero su asignación
+   * queda como parte de la emergencia, con la hora real de salida (evento `released` de la casilla
+   * 14). Es lo que se usa cuando alguien terminó su trabajo; anular (`delete`) es para errores.
+   * El CI activo no se libera por aquí: se reemplaza con el traspaso de mando.
+   */
+  public async release(
+    id: string,
+    releaseAttendDto: ReleaseAttendDto,
+    requesterId?: string,
+    requesterRole?: string,
+  ): Promise<AttendEntity> {
+    this.logger.log(`[release] Liberando asistencia. id=${id}`);
+    try {
+      const attend = await this.findOne(id);
+      if (attend.emergency) {
+        this.emergencyService.assertEditable(attend.emergency);
+        await this.assertCanManageAttends(attend.emergency.id, requesterId, requesterRole);
+      }
+
+      if (attend.chargeSystemName === 'incident_commander' && attend.isActive) {
+        throw new BadRequestException(
+          'El Comandante del Incidente activo no se libera: se reemplaza con el traspaso de mando.',
+        );
+      }
+      if (!attend.isActive) {
+        throw new BadRequestException('Esta persona ya fue liberada de la emergencia.');
+      }
+
+      const releasedAt = releaseAttendDto.releasedAt ? new Date(releaseAttendDto.releasedAt) : new Date();
+      const assignedAt = attend.occurredAt ?? attend.createdAt;
+      if (assignedAt && releasedAt.getTime() < new Date(assignedAt).getTime()) {
+        throw new BadRequestException('La hora de liberación no puede ser anterior a la asignación.');
+      }
+      if (releasedAt.getTime() > Date.now() + FUTURE_TOLERANCE_MS) {
+        throw new BadRequestException('La hora de liberación no puede estar en el futuro.');
+      }
+
+      await this.attendRepository.manager.transaction(async (manager) => {
+        await manager.update(AttendEntity, attend.id, { isActive: false, releasedAt });
+        await this.logAction(
+          manager,
+          attend,
+          requesterId,
+          `Liberado: ${personOf(attend)} (${chargeOf(attend)})`,
+          releasedAt,
+        );
+      });
+
+      this.logger.log(`[release] Asistencia liberada. id=${id}, releasedAt=${releasedAt.toISOString()}`);
+      this.realtimeService?.notifyEmergency(attend.emergency?.id, 'attend', 'update', attend.id);
+      return await this.findOne(id);
+    } catch (error) {
+      handlerError(error, this.logger);
+    }
+  }
+
+  /** Entrada en la bitácora de la emergencia (misma forma que `ResourceService.logAction`). */
+  private async logAction(
+    manager: EntityManager,
+    attend: AttendEntity,
+    userId: string | undefined,
+    description: string,
+    at: Date = new Date(),
+  ): Promise<void> {
+    if (!attend.emergency?.id || !userId) return;
+    await manager.save(
+      manager.create(ActionEntity, {
+        description,
+        date: at,
+        hour: `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`,
+        user: { id: userId },
+        emergency: { id: attend.emergency.id },
+      }),
+    );
   }
 
   /** Casilla 14: cambios de la estructura en orden cronológico (los registra un trigger de la base). */

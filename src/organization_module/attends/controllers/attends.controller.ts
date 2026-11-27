@@ -9,11 +9,12 @@ import {
   ParseUUIDPipe,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiParam, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 
 import { AttendService } from '../services/attends.service';
 import { CreateAttendDto } from '../dto/create-attend.dto';
 import { UpdateAttendDto } from '../dto/update-attend.dto';
+import { ReleaseAttendDto } from '../dto/release-attend.dto';
 import { ApiResponse } from '../../../common/interfaces/responseMessage.interface';
 import { AuthGuard, RolesGuard } from '../../../auth/guards';
 import { RolesAccess, GetUser } from '../../../auth/decorators';
@@ -81,6 +82,27 @@ export class AttendController {
   }
 
   @ApiParam({ name: 'id', type: 'string' })
+  @ApiOperation({
+    summary:
+      'Liberar (desmovilizar) a una persona: sale del organigrama vigente con su hora real de salida. Para una asignación equivocada, usar DELETE.',
+  })
+  @RolesAccess(ROLES.BASIC)
+  @Patch(':id/release')
+  public async release(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() releaseAttendDto: ReleaseAttendDto,
+    @GetUser('id') requesterId: string,
+    @GetUser('role') requesterRole: string,
+  ): Promise<ApiResponse<AttendEntity>> {
+    return {
+      success: true,
+      statusCode: 200,
+      data: await this.attendService.release(id, releaseAttendDto, requesterId, requesterRole),
+    };
+  }
+
+  @ApiParam({ name: 'id', type: 'string' })
+  @ApiOperation({ summary: 'Anular una asignación hecha por error (soft delete).' })
   @RolesAccess(ROLES.BASIC)
   @Delete(':id')
   public async delete(
