@@ -291,23 +291,29 @@ export class ResourceService {
   /** `GET /resource/:id`: el despacho con sus devoluciones (cantidad, hora y quién). */
   public async findOneWithReturns(id: string): Promise<ResourceEntity & { returns: ResourceReturnView[] }> {
     const resource = await this.findOne(id);
-    const rows: { amount: number; occurred_at: Date; is_approximate: boolean; user_name: string | null }[] =
+    const returns = await this.returnsFor([id]);
+    return Object.assign(resource, { returns: returns.get(id) ?? [] });
+  }
+
+  /** Devoluciones de varios despachos en una consulta, por despacho y en orden de hora. */
+  private async returnsFor(resourceIds: string[]): Promise<Map<string, ResourceReturnView[]>> {
+    const byResource = new Map<string, ResourceReturnView[]>();
+    if (!resourceIds.length) return byResource;
+    const rows: { resource_id: string; amount: number; occurred_at: Date; is_approximate: boolean; user_name: string | null }[] =
       await this.resourceRepository.query(
-        `SELECT r.amount, r.occurred_at, r.is_approximate, trim(u.name || ' ' || u.last_name) AS user_name
+        `SELECT r.resource_id, r.amount, r.occurred_at, r.is_approximate, trim(u.name || ' ' || u.last_name) AS user_name
            FROM resource_return r
            LEFT JOIN "user" u ON u.id = r.user_id
-          WHERE r.resource_id = $1
+          WHERE r.resource_id = ANY($1)
           ORDER BY r.occurred_at ASC`,
-        [id],
+        [resourceIds],
       );
-    return Object.assign(resource, {
-      returns: rows.map((r) => ({
-        amount: Number(r.amount),
-        occurredAt: r.occurred_at,
-        isApproximate: r.is_approximate,
-        userName: r.user_name,
-      })),
-    });
+    for (const r of rows) {
+      const list = byResource.get(r.resource_id) ?? [];
+      list.push({ amount: Number(r.amount), occurredAt: r.occurred_at, isApproximate: r.is_approximate, userName: r.user_name });
+      byResource.set(r.resource_id, list);
+    }
+    return byResource;
   }
 
   /**
@@ -495,10 +501,13 @@ export class ResourceService {
       const emergency = await this.emergencyService.findOne(emergencyId);
       this.logger.debug(`Emergency ${emergency?.id} fetched for resources`);
       if (!emergency) throw new NotFoundException('Emergency not found.');
-      return await this.resourceRepository.find({
+      const resources = await this.resourceRepository.find({
         where: { emergency: { id: emergency.id }, isDeleted: false },
         relations: ['equipment', 'emergency', 'vehicleDispatch', 'vehicleDispatch.vehicle'],
       });
+      // Cada despacho con sus devoluciones (cuándo y quién), para la pestaña Recursos.
+      const returns = await this.returnsFor(resources.map((r) => r.id));
+      return resources.map((r) => Object.assign(r, { returns: returns.get(r.id) ?? [] }));
     } catch (error) {
       handlerError(error, this.logger);
     }

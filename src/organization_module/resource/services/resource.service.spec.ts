@@ -428,7 +428,7 @@ describe('ResourceService', () => {
     it('findOneWithReturns agrega las devoluciones con nombre y hora', async () => {
       mockResourceRepo.findOne.mockResolvedValue(resource());
       mockResourceRepo.query = jest.fn().mockResolvedValue([
-        { amount: 3, occurred_at: new Date('2026-11-27T14:00:00Z'), is_approximate: false, user_name: 'Carlos E2E' },
+        { resource_id: 'res-1', amount: 3, occurred_at: new Date('2026-11-27T14:00:00Z'), is_approximate: false, user_name: 'Carlos E2E' },
       ]);
       const result = await service.findOneWithReturns('res-1');
       expect(result.returns).toEqual([
@@ -602,6 +602,22 @@ describe('ResourceService', () => {
           },
         }),
       );
+    });
+
+    it('trae las devoluciones de cada despacho en una sola consulta (T1.5)', async () => {
+      mockEmergencyService.findOne.mockResolvedValue({ id: 'emg-1' });
+      mockResourceRepo.find.mockResolvedValue([{ id: 'res-1' }, { id: 'res-2' }]);
+      mockResourceRepo.query = jest.fn().mockResolvedValue([
+        { resource_id: 'res-1', amount: 3, occurred_at: new Date('2026-11-27T14:00:00Z'), is_approximate: false, user_name: 'Carlos E2E' },
+        { resource_id: 'res-1', amount: 2, occurred_at: new Date('2026-11-27T15:00:00Z'), is_approximate: false, user_name: 'Marta E2E' },
+      ]);
+
+      const result: any[] = await service.findByEmergencyId('emg-1');
+
+      expect(mockResourceRepo.query).toHaveBeenCalledTimes(1);
+      expect(mockResourceRepo.query).toHaveBeenCalledWith(expect.stringContaining('ANY($1)'), [['res-1', 'res-2']]);
+      expect(result[0].returns.map((r: any) => [r.amount, r.userName])).toEqual([[3, 'Carlos E2E'], [2, 'Marta E2E']]);
+      expect(result[1].returns).toEqual([]);
     });
   });
 });
