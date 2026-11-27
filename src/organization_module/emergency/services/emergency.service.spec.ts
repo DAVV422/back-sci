@@ -166,17 +166,17 @@ describe('EmergencyService', () => {
       expect(lastSaved.code).toBe('EMG-1000');
     });
 
-    it('persiste el código dentro de una transacción', async () => {
-      queryRunner.query.mockResolvedValue([{ next_val: 5 }]);
+    it('toma el código de la secuencia (no de MAX+1, que chocaba con altas simultáneas)', async () => {
+      // `nextval` devuelve bigint: el driver de PostgreSQL lo entrega como texto.
+      queryRunner.query.mockResolvedValue([{ next_val: '5' }]);
 
       await service.create(dto, 'user-1');
 
       expect(queryRunner.startTransaction).toHaveBeenCalled();
       expect(queryRunner.query).toHaveBeenCalledWith(
-        expect.stringContaining(
-          'SELECT COALESCE(MAX(CAST(SUBSTRING(code FROM 5) AS INTEGER)), 0) + 1',
-        ),
+        expect.stringContaining("nextval('emergency_code_seq')"),
       );
+      expect(queryRunner.query).not.toHaveBeenCalledWith(expect.stringContaining('MAX('));
       expect(mockManager.save).toHaveBeenCalledWith(
         expect.objectContaining({ code: 'EMG-005' }),
       );

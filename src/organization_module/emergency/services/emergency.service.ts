@@ -143,9 +143,9 @@ export class EmergencyService {
       await queryRunner.connect();
       await queryRunner.startTransaction();
       try {
-        const result = await queryRunner.query(
-          `SELECT COALESCE(MAX(CAST(SUBSTRING(code FROM 5) AS INTEGER)), 0) + 1 AS next_val FROM emergency`,
-        );
+        // Secuencia y no MAX+1: dos altas simultáneas leían el mismo máximo y chocaban contra el
+        // índice único del código (migración EmergencyCodeSequence).
+        const result = await queryRunner.query(`SELECT nextval('emergency_code_seq') AS next_val`);
         const nextCode = `EMG-${String(result[0].next_val).padStart(3, '0')}`;
         // En terreno los segundos cuentan: nada es obligatorio al registrar. Lo que falte se completa
         // después y se exige al finalizar (ver findCloseBlockers).
