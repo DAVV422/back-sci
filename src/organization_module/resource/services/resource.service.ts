@@ -11,6 +11,7 @@ import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { CreateResourceDto } from '../dto/create-resource.dto';
 import { UpdateResourceDto } from '../dto/update-resource.dto';
 import { ResourceEntity } from '../entities/resource.entity';
+import { ResourceReturnEntity } from '../entities/resource-return.entity';
 import { EquipmentEntity } from '../../../organization_module/equipment/entities/equipment.entity';
 import { ActionEntity } from '../../../incident_module/action/entities/action.entity';
 import { handlerError } from '../../../common/utils/handlerError.utils';
@@ -27,6 +28,15 @@ import { RealtimeService } from '../../../notification/services/realtime.service
 export interface DispatchItem {
   readonly equipmentId: string;
   readonly amount: number;
+}
+
+/** Una devolución tal como la ve la web. */
+export interface ResourceReturnView {
+  amount: number;
+  occurredAt: Date;
+  /** Del relleno: el total devuelto antes de que existiera el registro, con hora aproximada. */
+  isApproximate: boolean;
+  userName: string | null;
 }
 
 @Injectable()
@@ -222,7 +232,7 @@ export class ResourceService {
       await queryRunner.connect();
       await queryRunner.startTransaction();
       try {
-        await this.returnWithin(queryRunner.manager, resource, amountReturned);
+        await this.returnWithin(queryRunner.manager, resource, amountReturned, userId);
         await this.logAction(
           queryRunner.manager,
           resource.emergency.id,
@@ -246,7 +256,12 @@ export class ResourceService {
    * Reincorpora unidades de un despacho al inventario dentro de una transacción abierta.
    * 400 si supera lo pendiente o el total del equipo.
    */
-  public async returnWithin(manager: EntityManager, resource: ResourceEntity, amountReturned: number): Promise<void> {
+  public async returnWithin(
+    manager: EntityManager,
+    resource: ResourceEntity,
+    amountReturned: number,
+    userId?: string | null,
+  ): Promise<void> {
     const pending = resource.amount - (resource.amount_returned ?? 0);
     if (amountReturned > pending)
       throw new BadRequestException('Cantidad a devolver excede lo asignado');
@@ -262,6 +277,37 @@ export class ResourceService {
     await manager.save(lockedEquipment);
     resource.amount_returned = (resource.amount_returned ?? 0) + amountReturned;
     await manager.save(resource);
+    // Cuándo y quién (T1.5): en la misma transacción, así una devolución rechazada no deja fila.
+    await manager.save(
+      manager.create(ResourceReturnEntity, {
+        resource: { id: resource.id },
+        amount: amountReturned,
+        userId: userId ?? null,
+        occurredAt: new Date(),
+      }),
+    );
+  }
+
+  /** `GET /resource/:id`: el despacho con sus devoluciones (cantidad, hora y quién). */
+  public async findOneWithReturns(id: string): Promise<ResourceEntity & { returns: ResourceReturnView[] }> {
+    const resource = await this.findOne(id);
+    const rows: { amount: number; occurred_at: Date; is_approximate: boolean; user_name: string | null }[] =
+      await this.resourceRepository.query(
+        `SELECT r.amount, r.occurred_at, r.is_approximate, trim(u.name || ' ' || u.last_name) AS user_name
+           FROM resource_return r
+           LEFT JOIN "user" u ON u.id = r.user_id
+          WHERE r.resource_id = $1
+          ORDER BY r.occurred_at ASC`,
+        [id],
+      );
+    return Object.assign(resource, {
+      returns: rows.map((r) => ({
+        amount: Number(r.amount),
+        occurredAt: r.occurred_at,
+        isApproximate: r.is_approximate,
+        userName: r.user_name,
+      })),
+    });
   }
 
   /**

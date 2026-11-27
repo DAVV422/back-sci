@@ -139,15 +139,15 @@ describe('VehicleService', () => {
 
     it('sin detalle devuelve todo y libera el vehículo', async () => {
       await service.returnVehicle('disp-1', {}, 'user-1');
-      expect(resourceService.returnWithin).toHaveBeenCalledWith(manager, resources[0], 2);
-      expect(resourceService.returnWithin).toHaveBeenCalledWith(manager, resources[1], 6);
+      expect(resourceService.returnWithin).toHaveBeenCalledWith(manager, resources[0], 2, expect.anything());
+      expect(resourceService.returnWithin).toHaveBeenCalledWith(manager, resources[1], 6, expect.anything());
       expect(manager.update).toHaveBeenCalledWith(VehicleDispatchEntity, { id: 'disp-1' }, { returnedAt: expect.any(Date) });
       expect(resourceService.logAction).toHaveBeenCalledWith(manager, 'emg-1', 'user-1', 'Vehículo AB-3 devuelto con todo su equipo');
     });
 
     it('con detalle, lo que no vuelve queda pendiente y se anota', async () => {
       await service.returnVehicle('disp-1', { items: [{ resourceId: 'res-2', amountReturned: 5 }] }, 'user-1');
-      expect(resourceService.returnWithin).toHaveBeenCalledWith(manager, resources[1], 5);
+      expect(resourceService.returnWithin).toHaveBeenCalledWith(manager, resources[1], 5, expect.anything());
       expect(resourceService.logAction).toHaveBeenCalledWith(manager, 'emg-1', 'user-1', 'Vehículo AB-3 devuelto (sin devolver: Manguera x1)');
     });
 

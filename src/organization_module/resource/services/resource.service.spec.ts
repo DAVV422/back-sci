@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm';
 
 import { ResourceService } from './resource.service';
 import { ResourceEntity } from '../entities/resource.entity';
+import { ResourceReturnEntity } from '../entities/resource-return.entity';
 import { ActionEntity } from '../../../incident_module/action/entities/action.entity';
 import { EmergencyService } from '../../../organization_module/emergency/services/emergency.service';
 import { EmergencyAccessService } from '../../../organization_module/emergency/services/emergency-access.service';
@@ -385,6 +386,54 @@ describe('ResourceService', () => {
       ).rejects.toThrow('La devolución supera la cantidad total del equipo');
       expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalled();
       expect(mockQueryRunner.commitTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('returnWithin - fecha de cada devolución (T1.5)', () => {
+    const resource = () => ({ id: 'res-1', amount: 5, amount_returned: 0, equipment: { id: 'eq-1' } }) as any;
+
+    beforeEach(() => {
+      mockManager.findOne.mockResolvedValue({ id: 'eq-1', availableQuantity: 0, totalQuantity: 5 });
+    });
+
+    it('devolver 3 y después 2 deja dos filas con su cantidad y su usuario', async () => {
+      const r = resource();
+      await service.returnWithin(mockManager, r, 3, 'user-1');
+      await service.returnWithin(mockManager, r, 2, 'user-2');
+
+      const rows = mockManager.create.mock.calls.filter(([entity]: any[]) => entity === ResourceReturnEntity).map(([, data]: any[]) => data);
+      expect(rows).toEqual([
+        expect.objectContaining({ resource: { id: 'res-1' }, amount: 3, userId: 'user-1', occurredAt: expect.any(Date) }),
+        expect.objectContaining({ resource: { id: 'res-1' }, amount: 2, userId: 'user-2' }),
+      ]);
+      expect(r.amount_returned).toBe(5);
+    });
+
+    it('si excede lo pendiente no deja fila', async () => {
+      await expect(service.returnWithin(mockManager, resource(), 6, 'user-1')).rejects.toThrow(BadRequestException);
+      expect(mockManager.create).not.toHaveBeenCalledWith(ResourceReturnEntity, expect.anything());
+    });
+
+    it('una devolución de 0 no deja fila', async () => {
+      await service.returnWithin(mockManager, resource(), 0, 'user-1');
+      expect(mockManager.create).not.toHaveBeenCalledWith(ResourceReturnEntity, expect.anything());
+    });
+
+    it('returnResource registra al usuario de la devolución', async () => {
+      mockResourceRepo.findOne.mockResolvedValue({ ...resource(), emergency: { id: 'emg-1' }, equipment: { id: 'eq-1', name: 'Casco' } });
+      await service.returnResource('res-1', 2, 'user-9');
+      expect(mockManager.create).toHaveBeenCalledWith(ResourceReturnEntity, expect.objectContaining({ amount: 2, userId: 'user-9' }));
+    });
+
+    it('findOneWithReturns agrega las devoluciones con nombre y hora', async () => {
+      mockResourceRepo.findOne.mockResolvedValue(resource());
+      mockResourceRepo.query = jest.fn().mockResolvedValue([
+        { amount: 3, occurred_at: new Date('2026-11-27T14:00:00Z'), is_approximate: false, user_name: 'Carlos E2E' },
+      ]);
+      const result = await service.findOneWithReturns('res-1');
+      expect(result.returns).toEqual([
+        { amount: 3, occurredAt: new Date('2026-11-27T14:00:00Z'), isApproximate: false, userName: 'Carlos E2E' },
+      ]);
     });
   });
 

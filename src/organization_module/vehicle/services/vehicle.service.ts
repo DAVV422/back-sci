@@ -304,7 +304,7 @@ export class VehicleService {
         for (const resource of resources) {
           const pending = resource.amount - (resource.amount_returned ?? 0);
           const amount = requested.has(resource.id) ? requested.get(resource.id) : pending;
-          await this.resourceService.returnWithin(queryRunner.manager, resource, amount);
+          await this.resourceService.returnWithin(queryRunner.manager, resource, amount, userId);
           if (pending - amount > 0) kept.push(`${resource.equipment.name} x${pending - amount}`);
         }
         await queryRunner.manager.update(VehicleDispatchEntity, { id: dispatch.id }, { returnedAt: new Date() });

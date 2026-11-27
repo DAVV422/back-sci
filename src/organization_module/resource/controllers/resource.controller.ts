@@ -37,7 +37,7 @@ export class ResourceController {
     return {
       success: true,
       statusCode: 200,
-      data: await this.resourceService.findOne(id),
+      data: await this.resourceService.findOneWithReturns(id),
     };
   }
 
