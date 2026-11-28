@@ -51,12 +51,11 @@ $ npm run start:prod
 # unit tests
 $ npm run test
 
-# e2e tests
-$ npm run test:e2e
-
 # test coverage
 $ npm run test:cov
 ```
+
+Las pruebas E2E de punta a punta (API real + Postgres `sci_e2e` + interfaz web) viven en `front-sci/e2e` y se ejecutan desde ese repositorio con `pnpm e2e`.
 
 ## Support
 

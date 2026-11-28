@@ -7,17 +7,16 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "nest build",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format": "prettier --write \"src/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
-    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "lint": "eslint \"{src,apps,libs}/**/*.ts\" --fix",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json",
     "typeorm": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js -d src/config/data.source.ts",
     "migration:generate": "npm run typeorm -- migration:generate",
     "migration:create": "typeorm migration:create",
@@ -70,7 +69,6 @@
     "@types/express": "^4.17.17",
     "@types/jest": "^29.5.2",
     "@types/node": "^20.3.1",
-    "@types/supertest": "^2.0.12",
     "@typescript-eslint/eslint-plugin": "^5.59.11",
     "@typescript-eslint/parser": "^5.59.11",
     "eslint": "^8.42.0",
@@ -80,7 +78,6 @@
     "pino-pretty": "^11.0.0",
     "prettier": "^2.8.8",
     "source-map-support": "^0.5.21",
-    "supertest": "^6.3.3",
     "ts-jest": "^29.1.0",
     "ts-loader": "^9.4.3",
     "ts-node": "^10.9.1",
@@ -106,7 +103,7 @@
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
-    "globalSetup": "<rootDir>/../test/jest-global-setup.js"
+    "globalSetup": "<rootDir>/config/jest-global-setup.ts"
   },
   "overrides": {
     "@nestjs/platform-express": {
