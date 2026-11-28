@@ -113,11 +113,19 @@ export class AttendService {
     createAttendDto: CreateAttendDto,
     requesterId?: string,
     requesterRole?: string,
+    options?: { id?: string; clientGeneratedId?: string },
   ): Promise<AttendEntity> {
     this.logger.log(
-      `[create] Asignando personal/cargo a emergencia. userId=${createAttendDto.user}, emergencyId=${createAttendDto.emergency}, chargeId=${createAttendDto.charge}`,
+      `[create] Asignando personal/cargo a emergencia. userId=${createAttendDto.user}, emergencyId=${createAttendDto.emergency}, chargeId=${createAttendDto.charge}, clientGeneratedId=${options?.clientGeneratedId}`,
     );
     try {
+      if (options?.clientGeneratedId) {
+        const existing = await this.attendRepository.findOne({
+          where: { clientGeneratedId: options.clientGeneratedId },
+        });
+        if (existing) return existing;
+      }
+
       await this.assertCanManageAttends(
         createAttendDto.emergency,
         requesterId,
@@ -129,6 +137,8 @@ export class AttendService {
       this.emergencyService.assertEditable(emergencyEntity);
       const chargeEntity = await this.chargeService.findOne(charge);
       const attend_create: AttendEntity = this.attendRepository.create({
+        ...(options?.id ? { id: options.id } : {}),
+        ...(options?.clientGeneratedId ? { clientGeneratedId: options.clientGeneratedId } : {}),
         ...createAttend,
         user: { id: userEntity.id },
         emergency: { id: emergencyEntity.id },
@@ -209,6 +219,19 @@ export class AttendService {
       const { chargeId } = updateAttendDto;
       const chargeEntity = await this.chargeService.findOne(chargeId);
 
+      // Hora real del cambio (T4.5): el trigger la usa para `organization_change`. Sin ella queda
+      // `null` y el trigger toma `now()`; así un cambio en línea no hereda la hora de uno anterior.
+      const chargeChangedAt = updateAttendDto.changedAt ? new Date(updateAttendDto.changedAt) : null;
+      if (chargeChangedAt) {
+        const assignedAt = attend.occurredAt ?? attend.createdAt;
+        if (assignedAt && chargeChangedAt.getTime() < new Date(assignedAt).getTime()) {
+          throw new BadRequestException('La hora del cambio de cargo no puede ser anterior a la asignación.');
+        }
+        if (chargeChangedAt.getTime() > Date.now() + FUTURE_TOLERANCE_MS) {
+          throw new BadRequestException('La hora del cambio de cargo no puede estar en el futuro.');
+        }
+      }
+
       if (chargeEntity.systemName === 'incident_commander') {
         const activeCI = await this.attendRepository.findOne({
           where: {
@@ -233,6 +256,7 @@ export class AttendService {
         updated = await this.attendRepository.update(attend.id, {
           charge: { id: chargeEntity.id },
           chargeSystemName: chargeEntity.systemName ?? null,
+          chargeChangedAt,
         });
       } catch (error) {
         if (error?.code === '23505')

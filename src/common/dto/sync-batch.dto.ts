@@ -11,24 +11,41 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+export const SYNC_ENTITIES = [
+  'emergency',
+  'initialAssessment',
+  'attend',
+  'form201',
+  'form207',
+  'victim',
+  'registration',
+  'action',
+] as const;
+
+export type SyncEntity = (typeof SYNC_ENTITIES)[number];
+
+export const SYNC_ACTIONS = ['create', 'update', 'release', 'arrival'] as const;
+
+export type SyncAction = (typeof SYNC_ACTIONS)[number];
+
 export class SyncOperationDto {
   @ApiProperty({
     example: 'form207',
-    enum: ['form201', 'form207', 'victim', 'registration', 'action'],
+    enum: SYNC_ENTITIES,
     description: 'Entidad de la operación',
   })
   @IsNotEmpty()
-  @IsEnum(['form201', 'form207', 'victim', 'registration', 'action'])
-  entity: 'form201' | 'form207' | 'victim' | 'registration' | 'action';
+  @IsEnum(SYNC_ENTITIES)
+  entity: SyncEntity;
 
   @ApiProperty({
     example: 'create',
-    enum: ['create', 'update'],
+    enum: SYNC_ACTIONS,
     description: 'Tipo de acción',
   })
   @IsNotEmpty()
-  @IsEnum(['create', 'update'])
-  action: 'create' | 'update';
+  @IsEnum(SYNC_ACTIONS)
+  action: SyncAction;
 
   @ApiProperty({
     example: '01b9bbf4-41a6-4820-abd4-9df61a2d6356',
@@ -46,6 +63,14 @@ export class SyncOperationDto {
   @IsOptional()
   @IsUUID()
   emergencyId?: string;
+
+  @ApiProperty({
+    example: '2026-11-28T12:00:00.000Z',
+    description: 'Fecha/hora de la última versión conocida en el cliente para detección de conflictos',
+    required: false,
+  })
+  @IsOptional()
+  baseUpdatedAt?: string | Date;
 
   @ApiProperty({
     example: {},
@@ -68,9 +93,8 @@ export class SyncBatchDto {
 }
 
 /**
- * Códigos de error del lote. El móvil decide con ellos qué hacer con cada operación de su cola:
- * reintentar (`EMERGENCY_CHECK_FAILED`, `OPERATION_FAILED`), avisar y descartar (el resto), o
- * guardarla como respaldo local (`SYNC_CONFLICT_EMERGENCY_CLOSED`).
+ * Códigos de error del lote (T2.2, T4.1, T4.3, T4.5). El móvil decide con ellos qué hacer
+ * con cada operación de su cola.
  */
 export enum SyncErrorCode {
   /** La emergencia se cerró mientras el teléfono no tenía conexión. */
@@ -87,6 +111,14 @@ export enum SyncErrorCode {
   EmergencyCheckFailed = 'EMERGENCY_CHECK_FAILED',
   /** El servicio rechazó la operación (permisos, reglas de negocio); el mensaje va en `details`. */
   OperationFailed = 'OPERATION_FAILED',
+  /** Una operación previa de la que dependía esta falló en el mismo lote (T4.1). */
+  DependencyFailed = 'DEPENDENCY_FAILED',
+  /** El ID proporcionado choca con una entidad existente de otro ámbito (T4.1). */
+  IdConflict = 'ID_CONFLICT',
+  /** La hora de la emergencia o arribo es inválida (> 5 min en futuro o > 7 días en pasado) (T4.3). */
+  InvalidOccurredAt = 'INVALID_OCCURRED_AT',
+  /** La operación exige conexión en línea y no se permite por el lote (ej. asignar CI o traspaso) (T4.5). */
+  RequiresConnection = 'REQUIRES_CONNECTION',
 }
 
 export interface SyncOperationResult {
@@ -96,6 +128,10 @@ export interface SyncOperationResult {
   status: 'success' | 'conflict' | 'error';
   serverId?: string;
   error?: SyncErrorCode;
+  warning?: 'CONCURRENT_EDIT';
+  overwrittenFields?: string[];
   /** Detalle legible: campos inválidos o el mensaje del servicio. */
   details?: string[];
+  /** Datos serializados devueltos en altas (ej. código EMG-xxx). */
+  data?: any;
 }

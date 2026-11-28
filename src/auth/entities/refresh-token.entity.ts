@@ -28,4 +28,16 @@ export class RefreshTokenEntity extends BaseEntity {
 
   @Column({ name: 'expires_at', type: 'timestamptz', nullable: false })
   expiresAt: Date;
+
+  @Column({ name: 'client', type: 'varchar', length: 10, default: 'web' })
+  client: string;
+
+  @Column({ name: 'device_id', type: 'uuid', nullable: true })
+  deviceId?: string | null;
+
+  @Column({ name: 'device_name', type: 'varchar', length: 100, nullable: true })
+  deviceName?: string | null;
+
+  @Column({ name: 'last_used_at', type: 'timestamptz', nullable: true })
+  lastUsedAt?: Date | null;
 }

@@ -372,6 +372,49 @@ export class UserService {
     );
   }
 
+  public async findSessions(userId: string): Promise<Array<{
+    id: string;
+    client: string;
+    deviceName: string | null;
+    deviceId?: string | null;
+    lastUsedAt: Date | null;
+    createdAt: Date;
+    expiresAt: Date;
+  }>> {
+    const sessions = await this.refreshTokenRepository.find({
+      where: { user: { id: userId }, isRevoked: false },
+      order: { lastUsedAt: 'DESC', createdAt: 'DESC' },
+    });
+    const now = new Date();
+    return sessions
+      .filter((s) => s.expiresAt > now)
+      .map((s) => ({
+        id: s.id,
+        client: s.client || 'web',
+        deviceName: s.deviceName || (s.client === 'mobile' ? 'Dispositivo móvil' : 'Navegador web'),
+        deviceId: s.deviceId,
+        lastUsedAt: s.lastUsedAt || s.createdAt,
+        createdAt: s.createdAt,
+        expiresAt: s.expiresAt,
+      }));
+  }
+
+  public async revokeSession(userId: string, sessionId: string, actorRole?: string): Promise<void> {
+    const session = await this.refreshTokenRepository.findOne({
+      where: { id: sessionId },
+      relations: ['user'],
+    });
+    if (!session) {
+      throw new NotFoundException('Sesión no encontrada.');
+    }
+    const role = actorRole?.toLowerCase();
+    if (session.user?.id !== userId && role !== ROLES.ADMIN && role !== ROLES.SUADMIN) {
+      throw new ForbiddenException('No tienes permiso para cerrar esta sesión.');
+    }
+    session.isRevoked = true;
+    await this.refreshTokenRepository.save(session);
+  }
+
   /**
    * Una cuenta está **pendiente de activación** solo si nunca llegó a funcionar: no basta con que
    * `isActive` sea falso, porque eso también es cierto de una cuenta suspendida o eliminada, y a

@@ -34,11 +34,11 @@ export class AuthController {
   public async login(
     @Body() authDto: AuthDTO,
   ): Promise<ApiResponse<ILoginResponse>> {
-    const { email, password } = authDto;
+    const { email, password, client, deviceId, deviceName } = authDto;
     return {
       success: true,
       statusCode: 200,
-      data: await this.authService.login(email, password),
+      data: await this.authService.login(email, password, client, deviceId, deviceName),
     };
   }
 

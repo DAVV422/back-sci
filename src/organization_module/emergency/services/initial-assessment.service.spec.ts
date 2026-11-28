@@ -198,6 +198,8 @@ describe('InitialAssessmentService', () => {
 
       expect(mockAssessmentRepo.update).toHaveBeenCalledWith('assessment-1', {
         weather_conditions: 'Sin viento',
+        // Quién editó por última vez: el lote avisa a esa persona si la pisa (T4.1).
+        updatedBy: { id: userId },
       });
       expect(mockAssessmentRepo.findOne).toHaveBeenCalledWith({
         where: { id: 'assessment-1' },

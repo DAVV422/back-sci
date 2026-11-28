@@ -32,6 +32,18 @@ export class EmergencyEntity extends BaseEntity {
   })
   code: string;
 
+  /**
+   * Identificador offline único generado por el cliente móvil (T4.1). Clave de idempotencia.
+   */
+  @Column({ name: 'client_generated_id', type: 'uuid', nullable: true, unique: true })
+  clientGeneratedId?: string | null;
+
+  /**
+   * Instante en que la emergencia creada offline fue recibida por el lote en el servidor (T4.3).
+   */
+  @Column({ name: 'synced_at', type: 'timestamptz', nullable: true })
+  syncedAt?: Date | null;
+
   @Column({ name: 'name', type: 'varchar', length: 100, nullable: false })
   name: string;
 

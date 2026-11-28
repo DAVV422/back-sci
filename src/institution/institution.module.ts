@@ -11,7 +11,7 @@ import { UserModule } from '../user/user.module';
 @Module({
   imports: [
     TypeOrmModule.forFeature([InstitutionEntity]),
-    CommonModule,
+    forwardRef(() => CommonModule),
     forwardRef(() => UserModule),
   ],
   controllers: [AppConfigController, InstitutionController],

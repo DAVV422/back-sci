@@ -134,6 +134,7 @@ export class ActionService {
       }
 
       const action = this.actionRepository.create({
+        ...(createActionDto.clientGeneratedId ? { id: createActionDto.clientGeneratedId } : {}),
         ...createAction,
         source: savedAudio ? 'voice' : 'manual',
         emergency: { id: emergencyEntity.id },

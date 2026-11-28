@@ -16,6 +16,7 @@ import { EmergencyStatus } from '../enums/emergency-status.enum';
 import { ActionEntity } from '../../../incident_module/action/entities/action.entity';
 import { handlerError } from '../../../common/utils/handlerError.utils';
 import { UserService } from '../../../user/services/user.service';
+import { UserEntity } from '../../../user/entities/user.entity';
 import { AttendEntity } from '../../attends/entities/attends.entity';
 import { ROLES } from '../../../common/constants';
 
@@ -104,8 +105,16 @@ export class InitialAssessmentService {
     createAssessmentDto: CreateInitialAssessmentDto,
     userId: string,
     userRole?: string,
+    options?: { id?: string; clientGeneratedId?: string },
   ): Promise<InitialAssessmentEntity> {
     try {
+      if (options?.clientGeneratedId) {
+        const existing = await this.assessmentRepository.findOne({
+          where: { clientGeneratedId: options.clientGeneratedId },
+        });
+        if (existing) return existing;
+      }
+
       if (userRole) {
         await this.assertCanManageAssessment(emergencyId, userId, userRole);
       }
@@ -120,7 +129,10 @@ export class InitialAssessmentService {
 
       const user = await this.userService.findOne(userId);
       const assessment = this.assessmentRepository.create({
+        ...(options?.id ? { id: options.id } : {}),
+        ...(options?.clientGeneratedId ? { clientGeneratedId: options.clientGeneratedId } : {}),
         ...createAssessmentDto,
+        updatedBy: { id: userId } as UserEntity,
       });
       const assessmentCreated = await this.assessmentRepository.save(
         assessment,
@@ -165,10 +177,10 @@ export class InitialAssessmentService {
           'No existe una evaluación inicial para esta emergencia.',
         );
 
-      await this.assessmentRepository.update(
-        emergency.initialAssessment.id,
-        updateAssessmentDto,
-      );
+      await this.assessmentRepository.update(emergency.initialAssessment.id, {
+        ...updateAssessmentDto,
+        ...(userId ? { updatedBy: { id: userId } as UserEntity } : {}),
+      });
       return await this.assessmentRepository.findOne({
         where: { id: emergency.initialAssessment.id },
       });

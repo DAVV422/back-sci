@@ -34,8 +34,14 @@ export class AuthService {
     private readonly configService: ConfigService,
   ) {}
 
-  async login(email: string, password: string): Promise<ILoginResponse> {
-    this.logger.log(`[login] Intento de inicio de sesión. email=${email}`);
+  async login(
+    email: string,
+    password: string,
+    client: 'web' | 'mobile' = 'web',
+    deviceId?: string,
+    deviceName?: string,
+  ): Promise<ILoginResponse> {
+    this.logger.log(`[login] Intento de inicio de sesión. email=${email}, client=${client}`);
     try {
       const user = await this.userService.findByEmail(email);
       if (!user) {
@@ -59,7 +65,7 @@ export class AuthService {
         throw new NotFoundException('Usuario o contraseña incorrecta.');
       }
 
-      const result = await this.generateJWT(user);
+      const result = await this.generateJWT(user, client, deviceId, deviceName);
       this.logger.log(`[login] Inicio de sesión exitoso. userId=${user.id}, role=${user.role}`);
       return result;
     } catch (error) {
@@ -95,11 +101,16 @@ export class AuthService {
     }
   }
 
-  async generateJWT(user: UserEntity): Promise<ILoginResponse> {
+  async generateJWT(
+    user: UserEntity,
+    client: 'web' | 'mobile' = 'web',
+    deviceId?: string,
+    deviceName?: string,
+  ): Promise<ILoginResponse> {
     const payload = this.getPayload(user);
     const accessToken = this.jwtService.signToken(payload);
-    const refreshToken = this.jwtService.signRefreshToken(payload);
-    await this.persistRefreshToken(user.id, refreshToken);
+    const refreshToken = this.jwtService.signRefreshToken(payload, client);
+    await this.persistRefreshToken(user.id, refreshToken, client, deviceId, deviceName);
     const userData = new UserDTO(user);
     return { accessToken, refreshToken, user: userData };
   }
@@ -108,36 +119,51 @@ export class AuthService {
     this.logger.log(`[refreshToken] Solicitud de renovación de token.`);
     try {
       const decoded = this.decodeRefreshToken(refreshToken);
+      const tokenHash = this.hashToken(refreshToken);
+
       const stored = await this.refreshTokenRepository.findOne({
-        where: { user: { id: decoded.sub }, isRevoked: false },
-        order: { createdAt: 'DESC' },
+        where: { tokenHash },
       });
-      if (!stored) {
-        this.logger.warn(`[refreshToken] Refresh token no encontrado o revocado. userId=${decoded.sub}`);
+
+      if (!stored || stored.tokenHash !== tokenHash) {
+        this.logger.warn(`[refreshToken] Refresh token no encontrado. userId=${decoded.sub}`);
         throw new UnauthorizedException('Refresh token no válido.');
       }
-      const isValid = this.hashToken(refreshToken) === stored.tokenHash;
-      if (!isValid) {
-        this.logger.warn(`[refreshToken] Hash de refresh token no coincide. userId=${decoded.sub}`);
+
+      // Detección de reutilización (T4.7): si llega un token ya revocado con deviceId, revocar todo el device
+      if (stored.isRevoked) {
+        if (stored.deviceId) {
+          this.logger.warn(
+            `[refreshToken] Reutilización detectada de token revocado en deviceId=${stored.deviceId}. Revocando todas las sesiones del dispositivo.`,
+          );
+          await this.refreshTokenRepository.update(
+            { deviceId: stored.deviceId, isRevoked: false },
+            { isRevoked: true },
+          );
+        }
         throw new UnauthorizedException('Refresh token no válido.');
       }
+
       if (stored.expiresAt < new Date()) {
         this.logger.warn(`[refreshToken] Refresh token expirado. userId=${decoded.sub}`);
         throw new UnauthorizedException('Refresh token expirado.');
       }
 
       stored.isRevoked = true;
+      stored.lastUsedAt = new Date();
       await this.refreshTokenRepository.save(stored);
 
       const user = await this.userService.findOne(stored.userId || decoded.sub);
       // Sin esto, eliminar o suspender a alguien no le quitaba el acceso: seguía renovando su
       // sesión indefinidamente, porque la renovación no volvía a mirar el estado de la cuenta.
-      if (user.isDeleted || !user.isActive) {
-        this.logger.warn(`[refreshToken] Cuenta sin acceso: eliminada o suspendida. userId=${user.id}`);
+      if (!user || user.isDeleted || !user.isActive) {
+        this.logger.warn(`[refreshToken] Cuenta sin acceso: eliminada o suspendida. userId=${user?.id}`);
         throw new UnauthorizedException('La cuenta ya no tiene acceso.');
       }
-      const result = await this.generateJWT(user);
-      this.logger.log(`[refreshToken] Token renovado exitosamente. userId=${user.id}`);
+
+      const client = (stored.client as 'web' | 'mobile') || 'web';
+      const result = await this.generateJWT(user, client, stored.deviceId, stored.deviceName);
+      this.logger.log(`[refreshToken] Token renovado exitosamente. userId=${user.id}, client=${client}`);
       return result;
     } catch (error) {
       handlerError(error, this.logger);
@@ -208,16 +234,32 @@ export class AuthService {
   private async persistRefreshToken(
     userId: string,
     refreshToken: string,
+    client: 'web' | 'mobile' = 'web',
+    deviceId?: string,
+    deviceName?: string,
   ): Promise<void> {
     const decoded = jwt.decode(refreshToken) as jwt.JwtPayload;
     const expiresAt = new Date(decoded.exp * 1000);
     const tokenHash = this.hashToken(refreshToken);
+
+    // Un solo refresh vivo por device_id: al entrar de nuevo en el mismo teléfono se revocan los anteriores (T4.7)
+    if (deviceId) {
+      await this.refreshTokenRepository.update(
+        { user: { id: userId }, deviceId, isRevoked: false },
+        { isRevoked: true },
+      );
+    }
+
     await this.refreshTokenRepository.save(
       this.refreshTokenRepository.create({
         user: { id: userId } as UserEntity,
         tokenHash,
         isRevoked: false,
         expiresAt,
+        client,
+        deviceId: deviceId || null,
+        deviceName: deviceName || (client === 'mobile' ? 'Dispositivo móvil' : 'Navegador web'),
+        lastUsedAt: new Date(),
       }),
     );
   }

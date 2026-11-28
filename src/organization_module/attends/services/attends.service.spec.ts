@@ -251,7 +251,30 @@ describe('AttendService', () => {
       expect(mockAttendRepo.update).toHaveBeenCalledWith('att-1', {
         charge: { id: 'charge-2' },
         chargeSystemName: 'safety_officer',
+        // En línea no hay hora del cliente: el trigger usa now() (T4.5).
+        chargeChangedAt: null,
       });
+    });
+
+    it('guarda la hora real del cambio y rechaza una anterior a la asignación (T4.5)', async () => {
+      mockAttendRepo.findOne.mockResolvedValue({
+        ...baseAttend,
+        occurredAt: new Date('2026-11-28T12:00:00Z'),
+      });
+      mockChargeService.findOne.mockResolvedValue({ id: 'charge-2', systemName: 'safety_officer' });
+      mockAttendRepo.update.mockResolvedValue({ affected: 1 });
+
+      await service.update('att-1', { chargeId: 'charge-2', changedAt: '2026-11-28T13:30:00Z' });
+      expect(mockAttendRepo.update).toHaveBeenCalledWith(
+        'att-1',
+        expect.objectContaining({ chargeChangedAt: new Date('2026-11-28T13:30:00Z') }),
+      );
+
+      mockAttendRepo.update.mockClear();
+      await expect(
+        service.update('att-1', { chargeId: 'charge-2', changedAt: '2026-11-28T11:00:00Z' }),
+      ).rejects.toThrow('anterior a la asignación');
+      expect(mockAttendRepo.update).not.toHaveBeenCalled();
     });
 
     it('rechaza asignar CI si ya existe otro activo en la emergencia (F1-014)', async () => {

@@ -14,6 +14,12 @@ export class AttendEntity extends BaseEntity {
   @Column({ name: 'date', type: 'date', nullable: false })
   date: Date;
 
+  /**
+   * Identificador offline único generado por el cliente móvil (T4.1).
+   */
+  @Column({ name: 'client_generated_id', type: 'uuid', nullable: true, unique: true })
+  clientGeneratedId?: string | null;
+
   @Column({ name: 'hour', type: 'time', nullable: false })
   hour: string;
 
@@ -33,6 +39,12 @@ export class AttendEntity extends BaseEntity {
    */
   @Column({ name: 'released_at', type: 'timestamptz', nullable: true })
   releasedAt?: Date | null;
+
+  /**
+   * Momento real del cambio de cargo si ocurrió offline (T4.5).
+   */
+  @Column({ name: 'charge_changed_at', type: 'timestamptz', nullable: true })
+  chargeChangedAt?: Date | null;
 
   @Column({
     name: 'charge_system_name',

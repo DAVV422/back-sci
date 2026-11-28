@@ -1,9 +1,24 @@
-import { Column, Entity, OneToOne } from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne, OneToOne } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { EmergencyEntity } from './emergency.entity';
+import { UserEntity } from '../../../user/entities/user.entity';
 
 @Entity({ name: 'initial_assessment' })
 export class InitialAssessmentEntity extends BaseEntity {
+  /**
+   * Identificador offline único generado por el cliente móvil (T4.1).
+   */
+  @Column({ name: 'client_generated_id', type: 'uuid', nullable: true, unique: true })
+  clientGeneratedId?: string | null;
+
+  /**
+   * Quién la registró o editó por última vez. El lote lo usa para avisar a esa persona cuando una
+   * edición sin conexión pisa la suya (T4.1).
+   */
+  @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'updated_by_id' })
+  updatedBy?: UserEntity | null;
+
   @Column({
     name: 'hazard_type',
     type: 'varchar',

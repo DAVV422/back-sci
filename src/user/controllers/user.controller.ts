@@ -198,6 +198,33 @@ export class UserController {
     return { success: true, statusCode: 200, message: result.message, data: result };
   }
 
+  @Get('me/sessions')
+  public async getMySessions(
+    @GetUser('id') userId: string,
+  ): Promise<ApiResponse<any[]>> {
+    const sessions = await this.userService.findSessions(userId);
+    return {
+      success: true,
+      statusCode: 200,
+      data: sessions,
+    };
+  }
+
+  @Delete('me/sessions/:id')
+  public async revokeMySession(
+    @GetUser('id') userId: string,
+    @GetUser('role') userRole: string,
+    @Param('id', ParseUUIDPipe) sessionId: string,
+  ): Promise<ApiResponse<{ message: string }>> {
+    await this.userService.revokeSession(userId, sessionId, userRole);
+    return {
+      success: true,
+      statusCode: 200,
+      message: 'Sesión cerrada exitosamente.',
+      data: { message: 'Sesión cerrada exitosamente.' },
+    };
+  }
+
   @PublicAccess()
   @ApiParam({ name: 'filename', type: 'string', description: 'Nombre del archivo de imagen' })
   @Get('image/:filename')

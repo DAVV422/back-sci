@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsUUID } from 'class-validator';
+import { IsDateString, IsNotEmpty, IsOptional, IsUUID } from 'class-validator';
 
 export class UpdateAttendDto {
   @ApiProperty({
@@ -10,4 +10,14 @@ export class UpdateAttendDto {
   @IsNotEmpty()
   @IsUUID()
   chargeId: string;
+
+  @ApiProperty({
+    example: '2026-11-28T14:10:00.000Z',
+    required: false,
+    description:
+      'Instante real del cambio de cargo (ISO 8601). Sin valor, la hora del servidor. El móvil lo envía siempre, porque sincroniza tarde. No puede ser anterior a la asignación ni estar en el futuro.',
+  })
+  @IsOptional()
+  @IsDateString()
+  changedAt?: string;
 }

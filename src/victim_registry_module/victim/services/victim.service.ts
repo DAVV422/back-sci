@@ -41,7 +41,10 @@ export class VictimService {
       }
     }
 
-    const victim = this.victimRepository.create(createVictimDto);
+    const victim = this.victimRepository.create({
+      ...(createVictimDto.clientGeneratedId ? { id: createVictimDto.clientGeneratedId } : {}),
+      ...createVictimDto,
+    });
     const saved = await this.victimRepository.save(victim);
     this.logger.log(`[create] Víctima creada exitosamente. id=${saved.id}, identifier=${saved.identifier ?? 'N/A'}`);
     return saved;
@@ -50,7 +53,7 @@ export class VictimService {
   async findOne(id: string): Promise<VictimEntity> {
     this.logger.log(`[findOne] Buscando víctima. id=${id}`);
     const victim = await this.victimRepository.findOne({
-      where: { id, isDeleted: false },
+      where: [{ id, isDeleted: false }, { clientGeneratedId: id, isDeleted: false }],
     });
     if (!victim) {
       this.logger.warn(`[findOne] Víctima no encontrada. id=${id}`);

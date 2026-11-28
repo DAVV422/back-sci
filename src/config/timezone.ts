@@ -37,3 +37,25 @@ export function utcOffsetOf(timezone: string, at: Date = new Date()): string {
   const name = parts.find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
   return name === 'GMT' ? '+00:00' : name.replace('GMT', '');
 }
+
+/**
+ * Instante de un par `date` + `hour` («2026-11-28» + «14:30»), que la API guarda y recibe **en UTC**
+ * (lo mismo que calcula la columna `occurred_at`), o `null` si faltan o no son válidos.
+ */
+export function utcDateHourToInstant(
+  date: string | Date | undefined | null,
+  hour: string | undefined | null,
+): Date | null {
+  if (!date || !hour) return null;
+  const day = date instanceof Date ? date.toISOString().slice(0, 10) : String(date).slice(0, 10);
+  const time = String(hour).trim().slice(0, 5);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{2}:\d{2}$/.test(time)) return null;
+  const instant = new Date(`${day}T${time}:00Z`);
+  return isNaN(instant.getTime()) ? null : instant;
+}
+
+/** Par `date` + `hour` en UTC de un instante, como lo guarda la bitácora. */
+export function utcDateHour(at: Date): { date: string; hour: string } {
+  const iso = at.toISOString();
+  return { date: iso.slice(0, 10), hour: iso.slice(11, 16) };
+}

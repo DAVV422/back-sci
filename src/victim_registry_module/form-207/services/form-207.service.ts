@@ -104,6 +104,7 @@ export class Form207Service {
       }
 
       const form207 = queryRunner.manager.create(Form207Entity, {
+        ...(createForm207Dto.clientGeneratedId ? { id: createForm207Dto.clientGeneratedId } : {}),
         ...createForm207Dto,
         // El DTO lo admite vacío (móvil/offline) pero la columna es NOT NULL: antes daba 500.
         placeOfRegistration: createForm207Dto.placeOfRegistration?.trim() || DEFAULT_FORM207_PLACE,
@@ -155,7 +156,7 @@ export class Form207Service {
   async findOne(id: string): Promise<Form207Entity> {
     this.logger.log(`[findOne] Buscando Form207. id=${id}`);
     const form207 = await this.form207Repository.findOne({
-      where: { id, isDeleted: false },
+      where: [{ id, isDeleted: false }, { clientGeneratedId: id, isDeleted: false }],
       relations: ['emergency', 'user'],
     });
     if (!form207) {

@@ -42,7 +42,7 @@ import { EmergencyStateMachine } from './emergency-state-machine';
 import { RealtimeService } from '../../../notification/services/realtime.service';
 import { NotificationService } from '../../../notification/services/notification.service';
 import { EmergencyAccessService } from './emergency-access.service';
-import { getAppTimezone } from '../../../config/timezone';
+import { getAppTimezone, utcDateHourToInstant } from '../../../config/timezone';
 import { setDbActor } from '../../../common/utils/db-actor.util';
 import { EmergencyStateChangeEntity } from '../entities/emergency-state-change.entity';
 import { EmergencyTypeService } from '../../emergency-type/services/emergency-type.service';
@@ -52,8 +52,11 @@ import { cleanName, normalizeName } from '../../../common/utils/normalize-name.u
 export const ZONE_SUGGEST_FIELDS = ['municipality', 'district'] as const;
 export type ZoneSuggestField = (typeof ZONE_SUGGEST_FIELDS)[number];
 
-/** Tolerancia de reloj para horas informadas por el cliente (arribo). */
+/** Tolerancia de reloj para horas informadas por el cliente (arribo, alta por el lote). */
 const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
+
+/** Antigüedad máxima de una emergencia registrada sin conexión (T4.3). */
+const OFFLINE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** «14:22» en la zona horaria de la emergencia, para la bitácora. */
 function localTime(at: Date, timezone?: string): string {
@@ -162,13 +165,52 @@ export class EmergencyService {
   public async create(
     createEmergencyDto: CreateEmergencyDto,
     userId: string,
+    options?: { id?: string; clientGeneratedId?: string; syncedAt?: Date },
   ): Promise<EmergencyEntity> {
     this.logger.log(
-      `[create] Iniciando creación de emergencia. userId=${userId}, name=${createEmergencyDto.name}`,
+      `[create] Iniciando creación de emergencia. userId=${userId}, name=${createEmergencyDto.name}, clientGeneratedId=${options?.clientGeneratedId}`,
     );
     try {
+      if (options?.clientGeneratedId) {
+        const existing = await this.emergencyRepository.findOne({
+          where: { clientGeneratedId: options.clientGeneratedId },
+        });
+        if (existing) {
+          this.logger.log(`[create] Emergencia ya existente por clientGeneratedId=${options.clientGeneratedId}`);
+          return existing;
+        }
+      }
+
+      if (options?.id) {
+        const existingById = await this.emergencyRepository.findOne({
+          where: { id: options.id },
+        });
+        if (existingById) {
+          if (options.clientGeneratedId && existingById.clientGeneratedId === options.clientGeneratedId) {
+            return existingById;
+          }
+          throw new BadRequestException('ID_CONFLICT: El identificador ya pertenece a otra emergencia.');
+        }
+      }
+
       const createEmergency = cleanZone(createEmergencyDto);
       const userEntity = await this.userService.findOne(userId);
+
+      // Por el lote, la hora es la del teléfono al registrar: sin ella, la emergencia quedaría con
+      // la de la sincronización, que puede ser horas después (T4.3).
+      if (options?.syncedAt) {
+        const occurredAt = utcDateHourToInstant(createEmergency.date, createEmergency.hour);
+        const nowMs = Date.now();
+        if (
+          !occurredAt ||
+          occurredAt.getTime() > nowMs + FUTURE_TOLERANCE_MS ||
+          occurredAt.getTime() < nowMs - OFFLINE_MAX_AGE_MS
+        ) {
+          throw new BadRequestException(
+            'INVALID_OCCURRED_AT: La fecha y hora de la emergencia son obligatorias, no pueden estar en el futuro ni tener más de 7 días.',
+          );
+        }
+      }
 
       const queryRunner = this.dataSource.createQueryRunner();
       await queryRunner.connect();
@@ -189,6 +231,9 @@ export class EmergencyService {
         const emergencyCreate: EmergencyEntity = queryRunner.manager.create(
           EmergencyEntity,
           {
+            ...(options?.id ? { id: options.id } : {}),
+            ...(options?.clientGeneratedId ? { clientGeneratedId: options.clientGeneratedId } : {}),
+            ...(options?.syncedAt ? { syncedAt: options.syncedAt } : {}),
             ...createEmergency,
             type,
             typeId: emergencyType.id,

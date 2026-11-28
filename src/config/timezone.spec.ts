@@ -1,4 +1,11 @@
-import { DEFAULT_APP_TIMEZONE, getAppTimezone, isValidTimezone, utcOffsetOf } from './timezone';
+import {
+  DEFAULT_APP_TIMEZONE,
+  getAppTimezone,
+  isValidTimezone,
+  utcDateHour,
+  utcDateHourToInstant,
+  utcOffsetOf,
+} from './timezone';
 
 describe('config/timezone', () => {
   const original = process.env.APP_TIMEZONE;
@@ -30,5 +37,16 @@ describe('config/timezone', () => {
     expect(utcOffsetOf('America/La_Paz', new Date('2026-01-15T12:00:00Z'))).toBe('-04:00');
     expect(utcOffsetOf('America/La_Paz', new Date('2026-07-15T12:00:00Z'))).toBe('-04:00');
     expect(utcOffsetOf('UTC')).toBe('+00:00');
+  });
+
+  it('lee el par date + hour en UTC, como lo guarda la API (occurred_at)', () => {
+    expect(utcDateHourToInstant('2026-11-28', '14:30')?.toISOString()).toBe('2026-11-28T14:30:00.000Z');
+    expect(utcDateHourToInstant('2026-11-28', '14:30:00')?.toISOString()).toBe('2026-11-28T14:30:00.000Z');
+    expect(utcDateHourToInstant(undefined, '14:30')).toBeNull();
+    expect(utcDateHourToInstant('2026-11-28', 'mediodía')).toBeNull();
+  });
+
+  it('da el par date + hour en UTC de un instante', () => {
+    expect(utcDateHour(new Date('2026-11-29T02:15:40Z'))).toEqual({ date: '2026-11-29', hour: '02:15' });
   });
 });

@@ -17,13 +17,18 @@ export class JwtServiceAdapter {
   }
 
   /** Refresh token: `typ: 'refresh'` y, si está definida, una clave propia (JWT_REFRESH_SECRET). */
-  signRefreshToken(payload: jwt.JwtPayload): string {
+  signRefreshToken(payload: jwt.JwtPayload, client: 'web' | 'mobile' = 'web'): string {
+    const expiresIn =
+      client === 'mobile'
+        ? this.configService.get('JWT_REFRESH_EXPIRATION_MOBILE') || '90d'
+        : this.configService.get('JWT_REFRESH_EXPIRATION') || '7d';
+
     return jwt.sign(
-      { ...payload, typ: REFRESH_TOKEN_TYPE, jti: uuidv4() },
+      { ...payload, typ: REFRESH_TOKEN_TYPE, client, jti: uuidv4() },
       this.refreshSecret(),
       {
         algorithm: 'HS256',
-        expiresIn: this.configService.get('JWT_REFRESH_EXPIRATION') || '7d',
+        expiresIn,
       },
     );
   }

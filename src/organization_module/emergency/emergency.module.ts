@@ -49,6 +49,7 @@ import { EmergencyTypeModule } from '../emergency-type/emergency-type.module';
     EmergencyService,
     DataFireService,
     EmergencyAccessService,
+    InitialAssessmentService,
   ],
 })
 export class EmergencyModule {}
