@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import * as nodemailer from 'nodemailer';
 import { buildEmailTemplate } from '../templates/email/base-email.template';
 
@@ -116,6 +118,7 @@ export class EmailService {
       this.logger.warn(
         `[SIMULATION_EMAIL] Destinatario: ${to} | Asunto: "${subject}" | Enlace: ${fallbackUrl}`,
       );
+      this.writeSimulatedOutbox(to, subject, fallbackUrl);
       return;
     }
 
@@ -132,6 +135,28 @@ export class EmailService {
       this.logger.error(`[sendMail] Error al enviar correo a ${to}: ${error.message}`, error.stack);
       // Imprimir URL en consola para no bloquear pruebas en desarrollo si falla SMTP
       this.logger.warn(`[sendMail Fallback Link] Enlace disponible: ${fallbackUrl}`);
+    }
+  }
+
+  /**
+   * Solo en el entorno E2E (`E2E_EMAIL_OUTBOX_DIR`) y nunca en producción (`APP_PROD=true`),
+   * guarda el último correo simulado por destinatario para que las pruebas lean el enlace real.
+   */
+  private writeSimulatedOutbox(to: string, subject: string, actionUrl: string): void {
+    const isProd = String(this.configService.get('APP_PROD')).trim().toLowerCase() === 'true';
+    const outboxDir = this.configService.get<string>('E2E_EMAIL_OUTBOX_DIR')?.trim();
+    if (isProd || !outboxDir) return;
+
+    try {
+      mkdirSync(outboxDir, { recursive: true });
+      const fileName = `${to.trim().toLowerCase().replace(/[^a-z0-9._@-]/g, '_')}.json`;
+      writeFileSync(
+        resolve(outboxDir, fileName),
+        JSON.stringify({ to, subject, actionUrl, sentAt: new Date().toISOString() }, null, 2),
+        'utf8',
+      );
+    } catch (error) {
+      this.logger.warn(`[writeSimulatedOutbox] No se pudo escribir el correo simulado: ${error?.message}`);
     }
   }
 }

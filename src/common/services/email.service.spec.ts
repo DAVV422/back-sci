@@ -1,5 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { EmailService } from './email.service';
 
@@ -57,6 +60,48 @@ describe('EmailService', () => {
       await expect(
         service.sendPasswordRecoveryEmail('test@sci.local', 'Juan Perez', 'http://localhost:4200/auth/recover-password?token=xyz'),
       ).resolves.not.toThrow();
+    });
+
+    it('escribe el último correo por destinatario en E2E_EMAIL_OUTBOX_DIR cuando APP_PROD no es true (T2.6)', async () => {
+      const outbox = mkdtempSync(join(tmpdir(), 'sci-e2e-mail-'));
+      try {
+        const e2eService = await crear({
+          SMTP_HOST: '',
+          APP_PROD: 'false',
+          E2E_EMAIL_OUTBOX_DIR: outbox,
+        });
+        const url = 'http://localhost:4300/auth/recover-password?token=tok-123';
+        await e2eService.sendPasswordRecoveryEmail('Marta@sci.test', 'Marta E2E', url);
+
+        const file = join(outbox, 'marta@sci.test.json');
+        expect(existsSync(file)).toBe(true);
+        expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({
+          to: 'Marta@sci.test',
+          actionUrl: url,
+        });
+      } finally {
+        rmSync(outbox, { recursive: true, force: true });
+      }
+    });
+
+    it('nunca escribe el archivo en disco si APP_PROD=true, aunque E2E_EMAIL_OUTBOX_DIR esté definido (T2.6)', async () => {
+      const outbox = mkdtempSync(join(tmpdir(), 'sci-prod-mail-'));
+      try {
+        const prodService = await crear({
+          SMTP_HOST: '',
+          APP_PROD: 'true',
+          E2E_EMAIL_OUTBOX_DIR: outbox,
+        });
+        await prodService.sendPasswordRecoveryEmail(
+          'marta@sci.test',
+          'Marta E2E',
+          'http://localhost:4300/auth/recover-password?token=secreto',
+        );
+
+        expect(existsSync(join(outbox, 'marta@sci.test.json'))).toBe(false);
+      } finally {
+        rmSync(outbox, { recursive: true, force: true });
+      }
     });
   });
 
