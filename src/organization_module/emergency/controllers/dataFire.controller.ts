@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiParam, ApiTags } from '@nestjs/swagger';
 
-import { RolesAccess, GetUser } from '../../../auth/decorators';
+import { RolesAccess } from '../../../auth/decorators';
 import { AuthGuard, RolesGuard } from '../../../auth/guards';
 import { QueryDto } from '../../../common/dto/query.dto';
 import { ApiResponse } from '../../../common/interfaces/responseMessage.interface';
@@ -22,9 +22,14 @@ import { UpdateDataFireDto } from './../dto/update-data-fire.dto';
 import { CreateDataFireDto } from './../dto/create-data-fire.dto';
 import { DataFireEntity } from './../entities/dataFires.entity';
 
+/**
+ * Módulo de incendios en pausa (T2.3): todas las rutas quedan restringidas a `admin` y `suadmin`
+ * hasta que se definan los requisitos y permisos definitivos.
+ */
 @ApiTags('DataFire')
 @ApiBearerAuth()
 @UseGuards(AuthGuard, RolesGuard)
+@RolesAccess(ROLES.ADMIN)
 @Controller('data-fire')
 export class DataFireController {
   constructor(private readonly dataFireService: DataFireService) {}
