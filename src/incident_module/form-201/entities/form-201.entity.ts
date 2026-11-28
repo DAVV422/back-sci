@@ -55,12 +55,22 @@ export class Form201Entity extends BaseEntity {
   @Column({ name: 'croquis_image', type: 'varchar', length: 255, nullable: true })
   croquisImage?: string | null;
 
-  /** Casilla 12: mapa de situación dibujado (perímetro y símbolos SCI). Ver `situation-map.ts`. */
-  @Column({ name: 'situation_map', type: 'jsonb', nullable: true })
+  /** Casilla 12: mapa de situación dibujado (perímetro y símbolos SCI). Coordenadas como `{ lat, lng }` (ver `situation-map.ts`). */
+  @Column({
+    name: 'situation_map',
+    type: 'jsonb',
+    nullable: true,
+    comment: 'Puntos con objeto { lat, lng } en grados decimales (WGS84)',
+  })
   situationMap?: SituationMap | null;
 
-  /** Mapa de zonas afectadas: recorte, zonas y rutas de ingreso/egreso trazadas. Ver `affected-areas-map.ts`. */
-  @Column({ name: 'affected_areas_map', type: 'jsonb', nullable: true })
+  /** Mapa de zonas afectadas: recorte, zonas y rutas de ingreso/egreso trazadas. Coordenadas como `{ lat, lng }` (ver `affected-areas-map.ts`). */
+  @Column({
+    name: 'affected_areas_map',
+    type: 'jsonb',
+    nullable: true,
+    comment: 'Puntos con objeto { lat, lng } y recorte { north, south, east, west } en grados decimales (WGS84)',
+  })
   affectedAreasMap?: AffectedAreasMap | null;
 
   @Column({ name: 'objectives', type: 'text', nullable: true })

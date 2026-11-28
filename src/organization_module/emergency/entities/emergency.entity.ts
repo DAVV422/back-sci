@@ -95,7 +95,7 @@ export class EmergencyEntity extends BaseEntity {
     name: 'coordinates',
     type: 'simple-array',
     nullable: true,
-    comment: 'Array with latitude and longitude',
+    comment: '[longitud, latitud] (orden GeoJSON)',
   })
   coordinates?: number[];
 
@@ -103,7 +103,7 @@ export class EmergencyEntity extends BaseEntity {
     name: 'coordinates_pc',
     type: 'simple-array',
     nullable: true,
-    comment: 'Array with longitude and latitude',
+    comment: '[longitud, latitud] (orden GeoJSON)',
   })
   coordinates_pc?: number[];
 
@@ -111,7 +111,7 @@ export class EmergencyEntity extends BaseEntity {
     name: 'coordinates_e',
     type: 'simple-array',
     nullable: true,
-    comment: 'Array with longitude and latitude',
+    comment: '[longitud, latitud] (orden GeoJSON)',
   })
   coordinates_e?: number[];
 
