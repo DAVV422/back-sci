@@ -85,6 +85,25 @@ describe('AuthTokenService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('el mensaje dice para qué era el enlace: activación o recuperación', async () => {
+    mockRepo.findOne.mockResolvedValue(null);
+    await expect(service.validateToken('usado', AuthTokenType.PASSWORD_RECOVERY)).rejects.toThrow(
+      'El enlace de recuperación es inválido o ya ha sido utilizado.',
+    );
+    await expect(service.validateToken('usado', AuthTokenType.ACTIVATION)).rejects.toThrow(
+      'El enlace de activación es inválido o ya ha sido utilizado.',
+    );
+
+    const expired = new Date(Date.now() - 60_000);
+    mockRepo.findOne.mockResolvedValue({ id: 't', isUsed: false, expiresAt: expired, user: { id: 'u' } } as AuthTokenEntity);
+    await expect(service.validateToken('viejo', AuthTokenType.PASSWORD_RECOVERY)).rejects.toThrow(
+      'El enlace de recuperación venció.',
+    );
+    await expect(service.validateToken('viejo', AuthTokenType.ACTIVATION)).rejects.toThrow(
+      'El enlace de activación venció.',
+    );
+  });
+
   it('should mark a token as used', async () => {
     const tokenEntity = { id: 'token-uuid', isUsed: false } as AuthTokenEntity;
     await service.markAsUsed(tokenEntity);

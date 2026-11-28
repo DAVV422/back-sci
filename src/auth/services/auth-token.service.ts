@@ -6,6 +6,23 @@ import { randomUUID, createHash } from 'node:crypto';
 import { AuthTokenEntity, AuthTokenType } from '../entities/auth-token.entity';
 import { UserEntity } from '../../user/entities/user.entity';
 
+/**
+ * Qué se le dice a la persona cuando su enlace no sirve, según para qué era. Antes los dos tipos
+ * decían «token de activación», también al recuperar la contraseña. La invitación la reenvía el
+ * administrador (ya no hay reenvío público); la recuperación se vuelve a pedir desde el login.
+ */
+export const INVALID_TOKEN_MESSAGES: Record<AuthTokenType, { invalid: string; expired: string }> = {
+  [AuthTokenType.ACTIVATION]: {
+    invalid: 'El enlace de activación es inválido o ya ha sido utilizado.',
+    expired: 'El enlace de activación venció. Pide al administrador que te reenvíe la invitación.',
+  },
+  [AuthTokenType.PASSWORD_RECOVERY]: {
+    invalid:
+      'El enlace de recuperación es inválido o ya ha sido utilizado. Pide uno nuevo desde «¿Olvidaste tu contraseña?».',
+    expired: 'El enlace de recuperación venció. Pide uno nuevo desde «¿Olvidaste tu contraseña?».',
+  },
+};
+
 @Injectable()
 export class AuthTokenService {
   private readonly logger = new Logger('AuthTokenService');
@@ -57,12 +74,12 @@ export class AuthTokenService {
 
     if (!authToken) {
       this.logger.warn(`[validateToken] Token no encontrado o ya utilizado. type=${type}`);
-      throw new BadRequestException('El token de activación es inválido o ya ha sido utilizado.');
+      throw new BadRequestException(INVALID_TOKEN_MESSAGES[type].invalid);
     }
 
     if (authToken.expiresAt < new Date()) {
       this.logger.warn(`[validateToken] Token expirado. expiresAt=${authToken.expiresAt.toISOString()}`);
-      throw new BadRequestException('El token de activación ha expirado. Solicita un nuevo correo de activación.');
+      throw new BadRequestException(INVALID_TOKEN_MESSAGES[type].expired);
     }
 
     this.logger.log(`[validateToken] Token válido para el usuario id=${authToken.user.id}`);
