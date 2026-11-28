@@ -34,6 +34,9 @@ export const getCorsOptions = (): CorsOptions => {
       'x-trace-id',
       'Origin',
     ],
+    // El nombre del CSV de los reportes viaja en Content-Disposition: sin exponerlo, el navegador no lo
+    // deja leer cuando la web y la API están en orígenes distintos (desarrollo o despliegue separado).
+    exposedHeaders: ['Content-Disposition'],
     credentials: true,
     preflightContinue: false,
     optionsSuccessStatus: 204,
