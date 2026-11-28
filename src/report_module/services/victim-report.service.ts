@@ -9,6 +9,10 @@ import {
   resolveReportFilters,
 } from '../utils/period.util';
 import { DataSinceService, ReportEnvelopeWithCsv } from './data-since.service';
+import {
+  EARLIEST_EVALUATION_FIRST,
+  LATEST_EVALUATION_FIRST,
+} from '../../victim_registry_module/registration/current-triage';
 
 export interface TriageBreakdown {
   total: number;
@@ -106,7 +110,7 @@ export class VictimReportService {
 
   /**
    * CTE común que colapsa los registros de triage al estado vigente de cada víctima por emergencia
-   * (`DISTINCT ON (f.emergency_id, r.victim_id)` ordenado por `COALESCE(r.occurred_at, r.created_at) DESC, r.created_at DESC`),
+   * (`DISTINCT ON (f.emergency_id, r.victim_id)` ordenado por `LATEST_EVALUATION_FIRST`, el criterio único de `current-triage.ts`),
    * la misma regla que `RegistrationService.getTriageSummaryByEmergency` y `EmergencyService.attachVictimCounts`.
    */
   private latestVictimRegistrationCte(whereSql: string): string {
@@ -127,7 +131,7 @@ export class VictimReportService {
           JOIN emergency e ON e.id = f.emergency_id
           LEFT JOIN emergency_type et ON et.id = e.type_id
          WHERE ${whereSql}
-         ORDER BY f.emergency_id, r.victim_id, COALESCE(r.occurred_at, r.created_at) DESC, r.created_at DESC
+         ORDER BY f.emergency_id, r.victim_id, ${LATEST_EVALUATION_FIRST}
       )`;
   }
 
@@ -349,7 +353,7 @@ export class VictimReportService {
           LEFT JOIN health_facility hf ON hf.id = r.transfer_destination_id
          WHERE ${whereSql}
            AND (r.transfer_destination_id IS NOT NULL OR r.transport_means IS NOT NULL)
-         ORDER BY f.emergency_id, r.victim_id, COALESCE(r.occurred_at, r.created_at) DESC, r.created_at DESC
+         ORDER BY f.emergency_id, r.victim_id, ${LATEST_EVALUATION_FIRST}
       )`;
 
     const [destRows, meansRows]: [
@@ -446,8 +450,8 @@ export class VictimReportService {
          SELECT f.emergency_id,
                 r.victim_id,
                 COUNT(*) AS evaluations,
-                (ARRAY_AGG(r.classification ORDER BY COALESCE(r.occurred_at, r.created_at) ASC, r.created_at ASC))[1] AS first_class,
-                (ARRAY_AGG(r.classification ORDER BY COALESCE(r.occurred_at, r.created_at) DESC, r.created_at DESC))[1] AS last_class
+                (ARRAY_AGG(r.classification ORDER BY ${EARLIEST_EVALUATION_FIRST}))[1] AS first_class,
+                (ARRAY_AGG(r.classification ORDER BY ${LATEST_EVALUATION_FIRST}))[1] AS last_class
            FROM registration r
            JOIN form207 f ON f.id = r.form207_id AND f.is_deleted = false
            JOIN victim v ON v.id = r.victim_id AND v.is_deleted = false

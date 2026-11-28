@@ -8,6 +8,7 @@ import { VictimService } from '../../victim/services/victim.service';
 import { EmergencyService } from '../../../organization_module/emergency/services/emergency.service';
 import { UserService } from '../../../user/services/user.service';
 import { HealthFacilityService } from '../../health-facility/services/health-facility.service';
+import { LATEST_EVALUATION_FIRST } from '../current-triage';
 import {
   EmergencyAccessService,
   TRIAGE_REGISTRAR_CHARGES,
@@ -191,7 +192,7 @@ export class RegistrationService {
               WHERE f.emergency_id = $1
                 AND f.is_deleted = false
                 AND v.is_deleted = false
-              ORDER BY r.victim_id, r.created_at DESC
+              ORDER BY r.victim_id, ${LATEST_EVALUATION_FIRST}
            ) latest
           GROUP BY latest.classification`,
         [emergency.id],

@@ -3,6 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
+import { LATEST_EVALUATION_FIRST } from '../current-triage';
 import { RegistrationService } from './registration.service';
 import { RegistrationEntity } from '../entities/registration.entity';
 import { Form207Service } from '../../form-207/services/form-207.service';
@@ -194,6 +195,13 @@ describe('RegistrationService', () => {
         expect.stringContaining('DISTINCT ON (r.victim_id)'),
         ['emergency-1'],
       );
+    });
+
+    it('la vigente es la última por hora de evaluación, con el mismo criterio que los reportes', async () => {
+      repo.query.mockResolvedValue([]);
+      await service.getTriageSummaryByEmergency('emergency-1');
+      expect(repo.query.mock.calls[0][0]).toContain(`ORDER BY r.victim_id, ${LATEST_EVALUATION_FIRST}`);
+      expect(LATEST_EVALUATION_FIRST).toBe('COALESCE(r.occurred_at, r.created_at) DESC, r.created_at DESC');
     });
   });
 
