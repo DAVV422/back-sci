@@ -14,3 +14,14 @@ export const EQUIPMENT_CATEGORIES = [
 ] as const;
 
 export type EquipmentCategory = (typeof EQUIPMENT_CATEGORIES)[number];
+
+export const EQUIPMENT_CATEGORY_LABELS: Record<EquipmentCategory, string> = {
+  extincion: 'Extinción',
+  rescate: 'Rescate',
+  aph: 'Atención prehospitalaria',
+  matpel: 'Materiales peligrosos',
+  comunicaciones: 'Comunicaciones',
+  epp: 'Protección personal (EPP)',
+  logistica: 'Logística',
+  otro: 'Otro',
+};

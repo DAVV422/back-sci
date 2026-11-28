@@ -135,6 +135,7 @@ export class ActionService {
 
       const action = this.actionRepository.create({
         ...createAction,
+        source: savedAudio ? 'voice' : 'manual',
         emergency: { id: emergencyEntity.id },
         user: user,
         audio: savedAudio,
@@ -180,6 +181,7 @@ export class ActionService {
 
       const savedAudio = await this.audioRepository.save(audio);
       action.audio = savedAudio;
+      action.source = 'voice';
       await this.actionRepository.save(action);
 
       this.logger.log(`[attachAudioToAction] Audio adjuntado exitosamente. actionId=${actionId}, audioId=${savedAudio.id}`);

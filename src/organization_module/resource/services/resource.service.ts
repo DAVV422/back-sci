@@ -202,6 +202,7 @@ export class ResourceService {
     await manager.save(
       manager.create(ActionEntity, {
         description,
+        source: 'system',
         date: now,
         hour: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
         user: { id: userId },
@@ -467,6 +468,7 @@ export class ResourceService {
         await queryRunner.manager.save(
           queryRunner.manager.create(ActionEntity, {
             description: `Despacho anulado: ${resource.equipment.name} x${resource.amount} (${pending} unidades reincorporadas al inventario)`,
+            source: 'system',
             date: now,
             hour: `${String(now.getHours()).padStart(2, '0')}:${String(
               now.getMinutes(),

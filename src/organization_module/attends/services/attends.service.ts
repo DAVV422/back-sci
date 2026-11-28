@@ -370,6 +370,7 @@ export class AttendService {
     await manager.save(
       manager.create(ActionEntity, {
         description,
+        source: 'system',
         date: at,
         hour: `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`,
         user: { id: userId },

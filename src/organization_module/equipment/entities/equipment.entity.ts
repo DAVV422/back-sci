@@ -17,6 +17,10 @@ export class EquipmentEntity extends BaseEntity {
   @Column({ name: 'available_quantity', type: 'int', nullable: false })
   availableQuantity: number;
 
+  /** Umbral de stock crítico (T3.5): cuando `availableQuantity < minQuantity`, el equipo aparece en el reporte. */
+  @Column({ name: 'min_quantity', type: 'int', nullable: true })
+  minQuantity?: number | null;
+
   /** Categoría del inventario (extinción, rescate, APH, MATPEL, comunicaciones, EPP...). */
   @Column({ name: 'category', type: 'varchar', length: 30, default: 'otro' })
   category: EquipmentCategory;

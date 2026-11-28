@@ -133,6 +133,7 @@ export class InitialAssessmentService {
       await this.actionRepository.save(
         this.actionRepository.create({
           description: 'Evaluación Inicial registrada',
+          source: 'system',
           date: now,
           hour: `${String(now.getHours()).padStart(2, '0')}:${String(
             now.getMinutes(),

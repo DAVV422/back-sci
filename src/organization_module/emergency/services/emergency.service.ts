@@ -238,6 +238,7 @@ export class EmergencyService {
               userEntity.email;
             const actionRecord = queryRunner.manager.create(ActionEntity, {
               description: `Emergencia creada. Comandante de Incidente inicial asignado: ${creatorName}`,
+              source: 'system',
               date: now,
               hour: hourStr,
               user: { id: userEntity.id },
@@ -464,6 +465,7 @@ export class EmergencyService {
           await queryRunner.manager.save(
             queryRunner.manager.create(ActionEntity, {
               description: actionDescription,
+              source: 'system',
               date: now,
               hour: `${String(now.getHours()).padStart(2, '0')}:${String(
                 now.getMinutes(),
@@ -593,6 +595,7 @@ export class EmergencyService {
         await manager.save(
           manager.create(ActionEntity, {
             description,
+            source: 'system',
             date: now,
             hour: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
             user: { id: userId },
@@ -741,6 +744,7 @@ export class EmergencyService {
           newCommanderUser.email;
         const actionRecord = queryRunner.manager.create(ActionEntity, {
           description: `Comandante de Incidente inicial asignado: ${newName}`,
+          source: 'system',
           date: now,
           hour: hourStr,
           user: { id: requesterId },
@@ -935,6 +939,7 @@ export class EmergencyService {
             `Traspaso de mando: de ${prevName} a ${newName}. Entrega en persona con el SCI-201 completo; ` +
             `temas cubiertos: ${TRANSFER_BRIEFING_KEYS.filter((k) => k !== 'in_person').map((k) => TRANSFER_BRIEFING_ITEMS[k]).join('; ')}.` +
             (notes ? ` Observaciones: ${notes}` : ''),
+          source: 'system',
           date: now,
           hour: hourStr,
           user: { id: requesterId },
@@ -1076,6 +1081,7 @@ export class EmergencyService {
         await queryRunner.manager.save(
           queryRunner.manager.create(ActionEntity, {
             description: `Formularios finalizados en bloque para el traspaso de mando: ${codes.join(', ')}`,
+            source: 'system',
             date: now,
             hour: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
             user: { id: userId },

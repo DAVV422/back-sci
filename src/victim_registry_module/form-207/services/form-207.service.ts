@@ -211,6 +211,7 @@ export class Form207Service {
       await this.actionRepository.save(
         this.actionRepository.create({
           description: `Formulario 207 finalizado (${form207.code})`,
+          source: 'system',
           date: now,
           hour: `${String(now.getHours()).padStart(2, '0')}:${String(
             now.getMinutes(),

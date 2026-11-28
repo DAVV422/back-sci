@@ -4,6 +4,10 @@ import { EmergencyEntity } from '../../../organization_module/emergency/entities
 import { UserEntity } from '../../../user/entities/user.entity';
 import { AudioEntity } from './audio.entity';
 
+/** Origen de la entrada en bitácora (T3.5): manual del usuario, automática del sistema o nota de voz. */
+export const ACTION_SOURCES = ['manual', 'system', 'voice'] as const;
+export type ActionSource = (typeof ACTION_SOURCES)[number];
+
 @Entity({ name: 'action' })
 @Index('idx_action_occurred_at', ['occurredAt'])
 export class ActionEntity extends BaseEntity {
@@ -14,6 +18,10 @@ export class ActionEntity extends BaseEntity {
     nullable: false,
   })
   description: string;
+
+  /** Origen de la acción: `manual`, `system` (transiciones, formularios, despachos, mando) o `voice` (con audio). */
+  @Column({ name: 'source', type: 'varchar', length: 20, default: 'manual' })
+  source: ActionSource;
 
   @Column({ name: 'date', type: 'date', nullable: false })
   date: Date;

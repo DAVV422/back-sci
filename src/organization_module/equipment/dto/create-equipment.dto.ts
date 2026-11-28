@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { EQUIPMENT_CATEGORIES, EquipmentCategory } from '../equipment-catalog';
 
@@ -46,6 +47,16 @@ export class CreateEquipmentDto {
   @IsNotEmpty()
   @IsNumber()
   availableQuantity: number;
+
+  @ApiProperty({
+    example: 2,
+    description: 'Cantidad mínima deseada para alerta de stock crítico (opcional)',
+    required: false,
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0, { message: 'minQuantity: no puede ser negativo' })
+  minQuantity?: number | null;
 
   @ApiProperty({ enum: EQUIPMENT_CATEGORIES, example: 'extincion', required: false })
   @IsOptional()
