@@ -551,6 +551,8 @@ export class EmergencyService {
         },
         userId,
       );
+      // Quien tenga abierto el Centro de Mando ve el nuevo estado (y la fecha de borrado de fotos).
+      this.realtimeService?.notifyEmergency(emergency.id, 'emergency', 'update', emergency.id);
       return this.findOne(id);
     } catch (error) {
       handlerError(error, this.logger);

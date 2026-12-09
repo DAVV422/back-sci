@@ -19,6 +19,7 @@ import { EmergencyStatus } from '../enums/emergency-status.enum';
 import { UserService } from '../../../user/services/user.service';
 import { ROLES } from '../../../common/constants';
 import { QueryDto } from '../../../common/dto/query.dto';
+import { RealtimeService } from '../../../notification/services/realtime.service';
 
 /** Imágenes (T8.4): al cerrar, el plazo para borrar las no oficiales es de N días desde ahora. */
 function expectPurgeInDays(manager: { update: jest.Mock }, days: number): void {
@@ -46,7 +47,10 @@ describe('EmergencyService', () => {
   let queryRunner: any;
   let mockActionRepo: any;
 
+  const mockRealtime = { notifyEmergency: jest.fn() };
+
   beforeEach(async () => {
+    mockRealtime.notifyEmergency.mockClear();
     queryBuilder = {
       leftJoinAndSelect: jest.fn().mockReturnThis(),
       take: jest.fn().mockReturnThis(),
@@ -102,6 +106,7 @@ describe('EmergencyService', () => {
         { provide: EmergencyAccessService, useValue: mockEmergencyAccessService },
         { provide: EmergencyTypeService, useValue: mockEmergencyTypeService },
         EmergencyStateMachine,
+        { provide: RealtimeService, useValue: mockRealtime },
       ],
     }).compile();
 
@@ -342,6 +347,12 @@ describe('EmergencyService', () => {
         ),
       ).rejects.toThrow(BadRequestException);
       expect(mockManager.update).not.toHaveBeenCalled();
+    });
+
+    it('avisa en tiempo real a quien tenga abierto el Centro de Mando', async () => {
+      mockRepo.findOne.mockResolvedValue(makeEmergency(EmergencyStatus.Pending));
+      await service.changeState(emergencyId, { state: EmergencyStatus.Canceled, cancellationReason: 'Falso reporte' } as any, userId, ROLES.BASIC);
+      expect(mockRealtime.notifyEmergency).toHaveBeenCalledWith(emergencyId, 'emergency', 'update', emergencyId);
     });
 
     it('p → c con motivo: transición exitosa y registra motivo en ActionEntity', async () => {
