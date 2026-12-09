@@ -20,6 +20,13 @@ import { UserService } from '../../../user/services/user.service';
 import { ROLES } from '../../../common/constants';
 import { QueryDto } from '../../../common/dto/query.dto';
 
+/** Imágenes (T8.4): al cerrar, el plazo para borrar las no oficiales es de N días desde ahora. */
+function expectPurgeInDays(manager: { update: jest.Mock }, days: number): void {
+  const update = manager.update.mock.calls.at(-1)[2];
+  const diff = update.imagesPurgeAt.getTime() - Date.now();
+  expect(Math.round(diff / 86_400_000)).toBe(days);
+}
+
 describe('EmergencyService', () => {
   const mockEmergencyAccessService = {
     assertMember: jest.fn().mockResolvedValue(undefined),
@@ -299,7 +306,7 @@ describe('EmergencyService', () => {
         ROLES.BASIC,
       );
 
-      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Active });
+      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Active, imagesPurgeAt: null });
       expect(mockManager.save).toHaveBeenCalledWith(
         expect.objectContaining({ description: 'Emergencia activada' }),
       );
@@ -352,7 +359,8 @@ describe('EmergencyService', () => {
         ROLES.BASIC,
       );
 
-      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Canceled });
+      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Canceled, imagesPurgeAt: expect.any(Date) });
+      expectPurgeInDays(mockManager, 15);
       expect(mockManager.save).toHaveBeenCalledWith(
         expect.objectContaining({
           description: 'Emergencia cancelada: Falso reporte',
@@ -418,7 +426,8 @@ describe('EmergencyService', () => {
         ROLES.BASIC,
       );
 
-      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Finished });
+      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Finished, imagesPurgeAt: expect.any(Date) });
+      expectPurgeInDays(mockManager, 15);
     });
 
     it('a → c con motivo: transición exitosa', async () => {
@@ -434,7 +443,8 @@ describe('EmergencyService', () => {
         ROLES.BASIC,
       );
 
-      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Canceled });
+      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Canceled, imagesPurgeAt: expect.any(Date) });
+      expectPurgeInDays(mockManager, 15);
     });
 
     it('f → a con rol MANAGER: transición exitosa y registra reapertura', async () => {
@@ -449,7 +459,7 @@ describe('EmergencyService', () => {
         ROLES.MANAGER,
       );
 
-      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Active });
+      expect(mockManager.update).toHaveBeenCalledWith(EmergencyEntity, emergencyId, { state: EmergencyStatus.Active, imagesPurgeAt: null });
       expect(mockManager.save).toHaveBeenCalledWith(
         expect.objectContaining({ description: 'Emergencia reabierta' }),
       );

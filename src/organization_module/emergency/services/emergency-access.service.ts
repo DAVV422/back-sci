@@ -122,6 +122,59 @@ export class EmergencyAccessService {
     );
   }
 
+  /**
+   * Ver las imágenes de la emergencia: manager+ y quien participó (asignación activa o pasada).
+   * Las fotos pueden mostrar víctimas: mismo criterio que los pacientes (decisión 18), y aquí
+   * también para `advanced`.
+   */
+  public async assertParticipantOrManager(
+    emergencyId: string,
+    userId: string,
+    userRole: string,
+    message = 'Las imágenes de la emergencia solo las ve el personal que participó en ella o un usuario con rol Manager o superior.',
+  ): Promise<void> {
+    if (this.isManagerOrAbove(userRole)) return;
+    if (await this.hasAttend(emergencyId, userId, { activeOnly: false })) return;
+    this.logger.warn(`[assertParticipantOrManager] Acceso denegado: userId=${userId} no participó en emergencia=${emergencyId}`);
+    throw new ForbiddenException(message);
+  }
+
+  /**
+   * El Comandante del Incidente **vigente** de la emergencia, sin el atajo de manager+ (marcar las
+   * imágenes oficiales es decisión del CI, decisión 41):
+   * - abierta: quien tiene la asignación activa de CI;
+   * - finalizada o cancelada: el **último** CI (la asignación de CI más reciente, aunque esté
+   *   liberada). Tras un traspaso, el nuevo CI puede cambiar lo que marcó el anterior.
+   */
+  public async currentCommanderId(emergencyId: string, isOpen: boolean): Promise<string | null> {
+    const attend = await this.attendRepository.findOne({
+      where: {
+        emergency: { id: emergencyId },
+        isDeleted: false,
+        chargeSystemName: SCI_CHARGE.INCIDENT_COMMANDER,
+        ...(isOpen ? { isActive: true } : {}),
+      },
+      relations: ['user'],
+      order: { isActive: 'DESC', createdAt: 'DESC' },
+    });
+    return attend?.user?.id ?? null;
+  }
+
+  public async isCurrentCommander(emergencyId: string, userId: string, isOpen: boolean): Promise<boolean> {
+    return (await this.currentCommanderId(emergencyId, isOpen)) === userId;
+  }
+
+  public async assertCurrentCommander(
+    emergencyId: string,
+    userId: string,
+    isOpen: boolean,
+    message = 'Solo el Comandante del Incidente puede elegir las imágenes oficiales.',
+  ): Promise<void> {
+    if (await this.isCurrentCommander(emergencyId, userId, isOpen)) return;
+    this.logger.warn(`[assertCurrentCommander] Acceso denegado: userId=${userId} no es el CI de emergencia=${emergencyId}`);
+    throw new ForbiddenException(message);
+  }
+
   private async hasAttend(
     emergencyId: string,
     userId: string,

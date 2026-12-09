@@ -4,6 +4,7 @@ import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { globalThrottleLimit } from './common/constants';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ScheduleModule } from '@nestjs/schedule';
 import { LoggerModule } from 'nestjs-pino';
 import { DataSourceConfig } from './config/data.source';
 import { pinoHttpOptions } from './config/logger.config';
@@ -48,6 +49,7 @@ import { TraceIdMiddleware } from './common/middleware/trace-id.middleware';
         limit: globalThrottleLimit, // THROTTLE_LIMIT; 300 requests por IP y minuto por defecto
       },
     ]),
+    ScheduleModule.forRoot(),
     CommonModule,
     SystemSettingsModule,
     EmergencyImageModule,

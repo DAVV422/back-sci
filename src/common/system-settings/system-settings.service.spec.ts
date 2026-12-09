@@ -84,6 +84,12 @@ describe('SystemSettingsService', () => {
       expect.objectContaining({ uploadLimit: 120, officialLimit: 10, customUploadLimit: true, customOfficialLimit: false, purgeAt }),
     );
   });
+
+  it('si la emergencia baja su máximo de subidas, el de oficiales heredado baja con él', async () => {
+    expect(await service.limitsFor({ imageUploadLimit: 3, imageOfficialLimit: null })).toEqual(
+      expect.objectContaining({ uploadLimit: 3, officialLimit: 3, customOfficialLimit: false }),
+    );
+  });
 });
 
 describe('UpdateSystemSettingsDto', () => {

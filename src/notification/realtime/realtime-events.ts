@@ -13,6 +13,8 @@ export enum EmergencySocketEvent {
   RESOURCE_UPDATE = 'resource_update',
   PERSONNEL_UPDATE = 'personnel_update',
   EMERGENCY_UPDATE = 'emergency_update',
+  /** Imágenes de la emergencia: subida, borrado, descripción o selección oficial (fase 8). */
+  EMERGENCY_IMAGES_CHANGED = 'emergency_images_changed',
 }
 
 export type RealtimeEntity =
@@ -22,7 +24,8 @@ export type RealtimeEntity =
   | 'form201'
   | 'resource'
   | 'attend'
-  | 'emergency';
+  | 'emergency'
+  | 'emergency_image';
 
 export type RealtimeOperation = 'insert' | 'update' | 'delete';
 
@@ -42,6 +45,7 @@ export const ENTITY_SOCKET_EVENT: Record<RealtimeEntity, EmergencySocketEvent> =
   resource: EmergencySocketEvent.RESOURCE_UPDATE,
   attend: EmergencySocketEvent.PERSONNEL_UPDATE,
   emergency: EmergencySocketEvent.EMERGENCY_UPDATE,
+  emergency_image: EmergencySocketEvent.EMERGENCY_IMAGES_CHANGED,
 };
 
 export const emergencyRoom = (emergencyId: string): string =>

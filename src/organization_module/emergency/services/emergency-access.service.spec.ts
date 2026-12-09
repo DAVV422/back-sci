@@ -114,4 +114,36 @@ describe('EmergencyAccessService', () => {
       );
     });
   });
+
+  describe('Comandante vigente (imágenes oficiales, T8.4)', () => {
+    it('con la emergencia abierta, solo el CI con la asignación activa', async () => {
+      attendRepository.findOne.mockResolvedValue({ user: { id: 'ci-2' } });
+      expect(await service.currentCommanderId('em-1', true)).toBe('ci-2');
+      expect(attendRepository.findOne).toHaveBeenCalledWith(expect.objectContaining({
+        where: { emergency: { id: 'em-1' }, isDeleted: false, chargeSystemName: 'incident_commander', isActive: true },
+      }));
+    });
+
+    it('cerrada, el último CI aunque su asignación esté liberada', async () => {
+      attendRepository.findOne.mockResolvedValue({ user: { id: 'ci-ultimo' } });
+      expect(await service.currentCommanderId('em-1', false)).toBe('ci-ultimo');
+      const query = attendRepository.findOne.mock.calls[0][0];
+      expect(query.where.isActive).toBeUndefined();
+      expect(query.order).toEqual({ isActive: 'DESC', createdAt: 'DESC' });
+    });
+
+    it('un manager no es el CI: no hay atajo de manager+', async () => {
+      attendRepository.findOne.mockResolvedValue({ user: { id: 'ci-1' } });
+      await expect(service.assertCurrentCommander('em-1', 'manager-1', true)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('ver imágenes: manager+ o quien participó (asignación activa o pasada)', async () => {
+      await expect(service.assertParticipantOrManager('em-1', 'm', 'manager')).resolves.toBeUndefined();
+      attendRepository.findOne.mockResolvedValue(null);
+      await expect(service.assertParticipantOrManager('em-1', 'u', 'advanced')).rejects.toThrow(ForbiddenException);
+      attendRepository.findOne.mockResolvedValue({ id: 'a-viejo' });
+      await expect(service.assertParticipantOrManager('em-1', 'u', 'basic')).resolves.toBeUndefined();
+      expect(attendRepository.findOne.mock.calls.at(-1)[0].where.isActive).toBeUndefined();
+    });
+  });
 });

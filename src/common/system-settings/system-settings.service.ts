@@ -111,9 +111,12 @@ export class SystemSettingsService {
     const images = await this.getImageSettings();
     const ownUpload = emergency.imageUploadLimit ?? null;
     const ownOfficial = emergency.imageOfficialLimit ?? null;
+    const uploadLimit = ownUpload ?? images.uploadLimitPerEmergency;
     return {
-      uploadLimit: ownUpload ?? images.uploadLimitPerEmergency,
-      officialLimit: ownOfficial ?? images.officialLimitPerEmergency,
+      uploadLimit,
+      // Si la emergencia baja su máximo de subidas por debajo del de oficiales heredado, el de
+      // oficiales baja con él: nunca puede haber más oficiales que imágenes.
+      officialLimit: ownOfficial ?? Math.min(images.officialLimitPerEmergency, uploadLimit),
       customUploadLimit: ownUpload !== null,
       customOfficialLimit: ownOfficial !== null,
       purgeAfterDays: images.purgeAfterDays,

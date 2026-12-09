@@ -509,7 +509,12 @@ export class EmergencyService {
       await queryRunner.startTransaction();
       try {
         await setDbActor(queryRunner.manager, userId, reason);
-        await queryRunner.manager.update(EmergencyEntity, emergency.id, { state: to });
+        await queryRunner.manager.update(EmergencyEntity, emergency.id, {
+          state: to,
+          // Imágenes (T8.4): al cerrar empieza el plazo para borrar las no oficiales; al reabrir se
+          // anula (vuelve a empezar cuando se cierre de nuevo).
+          imagesPurgeAt: await this.imagesPurgeAtFor(to),
+        });
         if (actionDescription) {
           const now = new Date();
           await queryRunner.manager.save(
@@ -550,6 +555,13 @@ export class EmergencyService {
     } catch (error) {
       handlerError(error, this.logger);
     }
+  }
+
+  /** Plazo de las imágenes no oficiales según el estado al que pasa la emergencia (T8.4). */
+  private async imagesPurgeAtFor(state: EmergencyStatus): Promise<Date | null> {
+    if (state !== EmergencyStatus.Finished && state !== EmergencyStatus.Canceled) return null;
+    const days = (await this.systemSettings?.getImageSettings())?.purgeAfterDays ?? 15;
+    return new Date(Date.now() + days * 86_400_000);
   }
 
   /**
