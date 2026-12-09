@@ -68,6 +68,7 @@ describe('EmergencyService', () => {
       delete: jest.fn(),
       update: jest.fn(),
       query: jest.fn().mockResolvedValue([]),
+      manager: { count: jest.fn().mockResolvedValue(0) },
     };
     mockUserService = {
       findOne: jest.fn(),
@@ -347,6 +348,17 @@ describe('EmergencyService', () => {
         ),
       ).rejects.toThrow(BadRequestException);
       expect(mockManager.update).not.toHaveBeenCalled();
+    });
+
+    it('getCloseReadiness suma los avisos de fotos (T8.6) sin tocar los bloqueos', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...makeEmergency(EmergencyStatus.Active), form201: [], form207: [] });
+      // total, luego oficiales
+      mockRepo.manager.count.mockResolvedValueOnce(4).mockResolvedValueOnce(0);
+      const readiness = await service.getCloseReadiness(emergencyId);
+      expect(readiness.warnings).toEqual([
+        expect.objectContaining({ kind: 'no_official_images', tab: 'photos', message: expect.stringContaining('Hay 4 imágenes y ninguna oficial') }),
+      ]);
+      expect(readiness.blockers.length).toBeGreaterThan(0);
     });
 
     it('avisa en tiempo real a quien tenga abierto el Centro de Mando', async () => {

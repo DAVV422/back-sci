@@ -1,4 +1,4 @@
-import { UNCLASSIFIED_TYPE, describeCloseBlockers, findCloseBlockers } from './close-requirements';
+import { UNCLASSIFIED_TYPE, describeCloseBlockers, findCloseBlockers, findImageWarnings } from './close-requirements';
 
 const complete201 = {
   code: 'F201-001', isDeleted: false, nature: 'n', thread: 't', affectedArea: 'a', objectives: 'o', strategies: 's',
@@ -48,5 +48,24 @@ describe('findCloseBlockers', () => {
   it('el mensaje del 400 dice sección por sección qué falta', () => {
     expect(describeCloseBlockers(findCloseBlockers(emergency({ type: UNCLASSIFIED_TYPE, form201: [] }))))
       .toBe('Para finalizar la emergencia falta completar: Datos de la emergencia: Tipo de emergencia; Formulario 201: Registrar el Formulario 201.');
+  });
+});
+
+describe('findImageWarnings (T8.6, no bloquean)', () => {
+  it('sin imágenes avisa que no tiene', () => {
+    expect(findImageWarnings({ total: 0, official: 0, purgeAfterDays: 15 })).toEqual([
+      { kind: 'no_images', tab: 'photos', message: 'La emergencia no tiene imágenes.' },
+    ]);
+  });
+
+  it('con imágenes y ninguna oficial avisa cuántas y cuándo se borran', () => {
+    expect(findImageWarnings({ total: 12, official: 0, purgeAfterDays: 15 })[0].message).toBe(
+      'Hay 12 imágenes y ninguna oficial. Marca cuáles quedan; las demás se borrarán 15 días después de cerrar la emergencia.',
+    );
+    expect(findImageWarnings({ total: 1, official: 0, purgeAfterDays: 7 })[0].message).toMatch(/^Hay 1 imagen y no es oficial\..*7 días/);
+  });
+
+  it('con alguna oficial no hay aviso', () => {
+    expect(findImageWarnings({ total: 12, official: 3, purgeAfterDays: 15 })).toEqual([]);
   });
 });

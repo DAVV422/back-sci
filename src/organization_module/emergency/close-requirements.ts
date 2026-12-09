@@ -71,3 +71,28 @@ export function findCloseBlockers(emergency: EmergencyEntity): CloseBlocker[] {
 export function describeCloseBlockers(blockers: readonly CloseBlocker[]): string {
   return `Para finalizar la emergencia falta completar: ${blockers.map((b) => `${b.section}: ${b.missing.join(', ')}`).join('; ')}.`;
 }
+
+/** Aviso al cerrar: no bloquea (decisión 32), solo invita a revisar algo antes. */
+export interface CloseWarning {
+  readonly kind: 'no_images' | 'no_official_images';
+  readonly tab: 'photos';
+  readonly message: string;
+}
+
+/**
+ * Avisos sobre las fotos al finalizar o cancelar (T8.6): sin fotos, o con fotos y ninguna oficial
+ * (las no oficiales se borran `purgeAfterDays` días después del cierre). Con alguna oficial, nada.
+ */
+export function findImageWarnings(images: { total: number; official: number; purgeAfterDays: number }): CloseWarning[] {
+  if (images.total === 0) {
+    return [{ kind: 'no_images', tab: 'photos', message: 'La emergencia no tiene imágenes.' }];
+  }
+  if (images.official === 0) {
+    const count = images.total === 1 ? 'Hay 1 imagen y no es oficial' : `Hay ${images.total} imágenes y ninguna oficial`;
+    return [{
+      kind: 'no_official_images', tab: 'photos',
+      message: `${count}. Marca cuáles quedan; las demás se borrarán ${images.purgeAfterDays} días después de cerrar la emergencia.`,
+    }];
+  }
+  return [];
+}

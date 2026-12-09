@@ -8,7 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
 
 import {
   CreateEmergencyDto,
@@ -78,7 +78,8 @@ function cleanZone<T extends { municipality?: string | null; district?: string |
 }
 
 /** Formularios abiertos de una emergencia, por código (sin datos de pacientes). */
-import { CloseBlocker, UNCLASSIFIED_TYPE, describeCloseBlockers, findCloseBlockers } from '../close-requirements';
+import { CloseBlocker, CloseWarning, UNCLASSIFIED_TYPE, describeCloseBlockers, findCloseBlockers, findImageWarnings } from '../close-requirements';
+import { EmergencyImageEntity } from '../../emergency-image/entities/emergency-image.entity';
 
 export interface PendingForms {
   form201: { id: string; code: string }[];
@@ -1076,13 +1077,30 @@ export class EmergencyService {
   }
 
   /** Qué falta para finalizar la emergencia (formularios abiertos y datos sin completar). */
-  public async getCloseReadiness(emergencyId: string): Promise<{ pendingForms: string[]; blockers: CloseBlocker[] }> {
+  public async getCloseReadiness(
+    emergencyId: string,
+  ): Promise<{ pendingForms: string[]; blockers: CloseBlocker[]; warnings: CloseWarning[] }> {
     const emergency = await this.emergencyRepository.findOne({
       where: { id: emergencyId, isDeleted: false },
       relations: ['form201', 'form207', 'initialAssessment'],
     });
     if (!emergency) throw new NotFoundException('Emergencia no encontrada.');
-    return { pendingForms: this.getPendingForms(emergency), blockers: findCloseBlockers(emergency) };
+    return {
+      pendingForms: this.getPendingForms(emergency),
+      blockers: findCloseBlockers(emergency),
+      warnings: await this.findImageWarnings(emergencyId),
+    };
+  }
+
+  /** Avisos de fotos al cerrar (T8.6): no bloquean, `changeState` no los mira. */
+  private async findImageWarnings(emergencyId: string): Promise<CloseWarning[]> {
+    const where = { emergency: { id: emergencyId }, deletedAt: IsNull() };
+    const [total, official, settings] = await Promise.all([
+      this.emergencyRepository.manager.count(EmergencyImageEntity, { where }),
+      this.emergencyRepository.manager.count(EmergencyImageEntity, { where: { ...where, isOfficial: true } }),
+      this.systemSettings?.getImageSettings(),
+    ]);
+    return findImageWarnings({ total, official, purgeAfterDays: settings?.purgeAfterDays ?? 15 });
   }
 
   /** Formularios abiertos y bloqueos, para el modal de traspaso de mando. */
