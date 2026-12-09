@@ -41,6 +41,7 @@ import { ROLES } from '../../../common/constants';
 import { EmergencyStateMachine } from './emergency-state-machine';
 import { RealtimeService } from '../../../notification/services/realtime.service';
 import { NotificationService } from '../../../notification/services/notification.service';
+import { SystemSettingsService } from '../../../common/system-settings/system-settings.service';
 import { EmergencyAccessService } from './emergency-access.service';
 import { getAppTimezone, utcDateHourToInstant } from '../../../config/timezone';
 import { setDbActor } from '../../../common/utils/db-actor.util';
@@ -107,6 +108,7 @@ export class EmergencyService {
     private readonly emergencyTypeService: EmergencyTypeService,
     @Optional() private readonly realtimeService?: RealtimeService,
     @Optional() private readonly notificationService?: NotificationService,
+    @Optional() private readonly systemSettings?: SystemSettingsService,
   ) {}
 
   public async findAll(
@@ -353,6 +355,9 @@ export class EmergencyService {
         this.logger.warn(`[findOne] Emergencia no encontrada. id=${id}`);
         throw new NotFoundException('Emergencia no encontrada.');
       }
+      // Límites de imágenes vigentes (propios o del sistema): la web muestra los contadores sin
+      // consultar los parámetros, que solo lee el suadmin (T8.3).
+      if (this.systemSettings) emergency.imageLimits = await this.systemSettings.limitsFor(emergency);
       this.logger.log(
         `[findOne] Emergencia encontrada. id=${emergency.id}, code=${emergency.code}, state=${emergency.state}`,
       );

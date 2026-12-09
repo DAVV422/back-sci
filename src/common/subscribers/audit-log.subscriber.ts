@@ -31,6 +31,7 @@ export const AUDITED_ENTITIES: ReadonlySet<string> = new Set([
   'VehicleEntity',
   'VehicleLoadItemEntity',
   'HealthFacilityEntity',
+  'SystemSettingEntity',
 ]);
 
 /** Campos que nunca se guardan, aunque la entidad se audite: contraseñas, tokens y secretos. */

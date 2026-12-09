@@ -25,6 +25,7 @@ import { normalizeSituationMap } from '../situation-map';
 import { normalizeAffectedAreasMap } from '../affected-areas-map';
 import { croquisKey } from '../../../common/services/storage/storage-keys';
 import { ImageProcessingService, imageInputFrom, processedFileName } from '../../../common/services/images/image-processing.service';
+import { SystemSettingsService } from '../../../common/system-settings/system-settings.service';
 
 @Injectable()
 export class Form201Service {
@@ -43,6 +44,7 @@ export class Form201Service {
     private readonly storageService: IStorageService,
     private readonly imageProcessing: ImageProcessingService,
     @Optional() private readonly realtimeService?: RealtimeService,
+    @Optional() private readonly systemSettings?: SystemSettingsService,
   ) {}
 
   public async assertCanManageForm201(
@@ -330,6 +332,7 @@ export class Form201Service {
     const form201 = await this.loadEditable(id, userId, userRole);
     const processed = await this.imageProcessing.process(imageInputFrom(file), 'croquis', {
       timezone: form201.emergency?.timezone,
+      maxLongSidePx: (await this.systemSettings?.getImageSettings())?.maxLongSidePx,
     });
     const filename = processedFileName('croquis', processed.image);
     await this.storageService.put(croquisKey(filename), processed.image.buffer);

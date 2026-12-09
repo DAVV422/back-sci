@@ -18,6 +18,7 @@ import { EmergencyStatus } from '../enums/emergency-status.enum';
 import { InitialAssessmentEntity } from './initial-assessment.entity';
 import { DEFAULT_APP_TIMEZONE } from '../../../config/timezone';
 import { Department } from '../enums/department.enum';
+import type { EmergencyImageLimits } from '../../../common/system-settings/system-settings.service';
 
 @Entity({ name: 'emergency' })
 @Index('idx_emergency_occurred_at', ['occurredAt'])
@@ -140,6 +141,21 @@ export class EmergencyEntity extends BaseEntity {
    */
   @Column({ name: 'timezone', type: 'varchar', length: 64, default: DEFAULT_APP_TIMEZONE })
   timezone: string;
+
+  /** Imágenes que se pueden subir a esta emergencia (T8.3). `null` = el parámetro del sistema. Lo fija el suadmin. */
+  @Column({ name: 'image_upload_limit', type: 'int', nullable: true })
+  imageUploadLimit?: number | null;
+
+  /** Imágenes oficiales permitidas. `null` = el parámetro del sistema. */
+  @Column({ name: 'image_official_limit', type: 'int', nullable: true })
+  imageOfficialLimit?: number | null;
+
+  /** Cuándo se borran las imágenes no oficiales: al finalizar o cancelar, + N días (T8.4). */
+  @Column({ name: 'images_purge_at', type: 'timestamptz', nullable: true })
+  imagesPurgeAt?: Date | null;
+
+  /** No es columna: lo agrega `EmergencyService.findOne` (límites vigentes de imágenes, T8.3). */
+  imageLimits?: EmergencyImageLimits;
 
   @OneToOne(() => InitialAssessmentEntity, {
     nullable: true,
