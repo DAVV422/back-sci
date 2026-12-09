@@ -1,3 +1,4 @@
+import { ImagesModule } from '../common/services/images/images.module';
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -15,6 +16,7 @@ import { RefreshTokenEntity } from '../auth/entities/refresh-token.entity';
     TypeOrmModule.forFeature([UserEntity, RefreshTokenEntity]),
     forwardRef(() => CommonModule),
     forwardRef(() => AuthModule),
+    ImagesModule,
   ],
   providers: [UserService],
   controllers: [UserController],

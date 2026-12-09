@@ -10,6 +10,14 @@ import { Request, Response } from 'express';
 
 import { ApiErrorResponse } from '../interfaces/responseMessage.interface';
 
+/** multer (vía `FileInterceptor`) responde en inglés: se traducen sus mensajes conocidos. */
+const MULTER_MESSAGES: Record<string, string> = {
+  'File too large': 'El archivo es demasiado grande.',
+  'Too many files': 'Envía un solo archivo por petición.',
+  'Unexpected field': 'El archivo debe ir en el campo "file".',
+  'Unexpected end of form': 'La subida se cortó antes de terminar. Intenta de nuevo.',
+};
+
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
@@ -31,7 +39,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
         ? exception.getResponse()
         : { message: 'Internal server error', error: 'Internal Server Error' };
 
-    const message = this.extractMessage(exceptionResponse, statusCode);
+    const raw = this.extractMessage(exceptionResponse, statusCode);
+    const message = typeof raw === 'string' ? MULTER_MESSAGES[raw] ?? raw : raw;
     const error = this.extractError(exceptionResponse, statusCode);
 
     const body: ApiErrorResponse = {

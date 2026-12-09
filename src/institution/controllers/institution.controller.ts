@@ -1,7 +1,6 @@
 import {
-  Body, Controller, Delete, Get, Param, Patch, Post, Res, UploadedFile, UseGuards, UseInterceptors,
+  Body, Controller, Delete, Get, Param, Patch, Post, Res, UploadedFile, UseGuards,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 
@@ -13,7 +12,7 @@ import { contentTypeFor, sendStoredObject } from '../../common/services/storage/
 import { InstitutionEntity } from '../entities/institution.entity';
 import { UpdateInstitutionDto } from '../dto/update-institution.dto';
 import { InstitutionService } from '../services/institution.service';
-import { logoUploadOptions } from './logo-upload.options';
+import { ImageUpload } from '../../common/services/images/image-upload.options';
 
 /**
  * La institución de esta instalación: su nombre y su logo. El logo se sirve sin sesión porque
@@ -48,7 +47,7 @@ export class InstitutionController {
   @UseGuards(AuthGuard, RolesGuard)
   @RolesAccess(ROLES.ADMIN)
   @Post('logo')
-  @UseInterceptors(FileInterceptor('file', logoUploadOptions))
+  @ImageUpload()
   @ApiOperation({ summary: 'Subir o reemplazar el logo' })
   async uploadLogo(@UploadedFile() file: Express.Multer.File): Promise<ApiResponse<InstitutionEntity>> {
     return { success: true, statusCode: 201, data: await this.institutionService.setLogo(file) };

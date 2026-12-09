@@ -1,3 +1,6 @@
+import { ImageProcessingService } from '../../common/services/images/image-processing.service';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const sharp: typeof import('sharp').default = require('sharp');
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -51,6 +54,7 @@ describe('UserService - whitelist QueryDto.attr', () => {
         { provide: AuthTokenService, useValue: { createToken: jest.fn().mockResolvedValue('token-123'), validateToken: jest.fn(), markAsUsed: jest.fn() } },
         { provide: ConfigService, useValue: { get: jest.fn().mockReturnValue('72') } },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
 
@@ -163,6 +167,7 @@ describe('UserService - findOne/findByEmail (admin direct access)', () => {
         { provide: AuthTokenService, useValue: { createToken: jest.fn().mockResolvedValue('token-123'), validateToken: jest.fn(), markAsUsed: jest.fn() } },
         { provide: ConfigService, useValue: { get: jest.fn().mockReturnValue('72') } },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
 
@@ -223,6 +228,7 @@ describe('UserService - updateStatus', () => {
         { provide: AuthTokenService, useValue: { createToken: jest.fn().mockResolvedValue('token-123'), validateToken: jest.fn(), markAsUsed: jest.fn() } },
         { provide: ConfigService, useValue: { get: jest.fn().mockReturnValue('72') } },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
 
@@ -322,6 +328,7 @@ describe('UserService - updateProfile', () => {
         { provide: AuthTokenService, useValue: { createToken: jest.fn().mockResolvedValue('token-123'), validateToken: jest.fn(), markAsUsed: jest.fn() } },
         { provide: ConfigService, useValue: { get: jest.fn().mockReturnValue('72') } },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
 
@@ -416,6 +423,7 @@ describe('UserService - update (Admin / Suadmin restrictions)', () => {
           useValue: { get: jest.fn().mockReturnValue('10') },
         },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
 
@@ -507,6 +515,7 @@ describe('UserService - createUser and REQUIRE_EMAIL_ACTIVATION', () => {
         { provide: AuthTokenService, useValue: mockAuthTokenService },
         { provide: ConfigService, useValue: mockConfigService },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
 
@@ -609,6 +618,7 @@ describe('UserService - bulkUpdateGrades', () => {
         { provide: AuthTokenService, useValue: {} },
         { provide: ConfigService, useValue: { get: jest.fn().mockReturnValue('10') } },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
 
@@ -700,6 +710,7 @@ describe('UserService - combined filters (findAll & findAllAdmin)', () => {
         { provide: AuthTokenService, useValue: {} },
         { provide: ConfigService, useValue: { get: jest.fn().mockReturnValue('10') } },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
 
@@ -793,16 +804,18 @@ describe('UserService - image upload and fault tolerance', () => {
         { provide: AuthTokenService, useValue: { createToken: jest.fn().mockResolvedValue('token') } },
         { provide: ConfigService, useValue: { get: jest.fn().mockReturnValue('false') } },
         { provide: 'STORAGE_SERVICE', useValue: mockStorage },
+        ImageProcessingService,
       ],
     }).compile();
 
     service = module.get<UserService>(UserService);
   });
 
-  const PROFILE_URL = /^\/api\/user\/image\/profile_[0-9a-f-]{36}\.png$/;
+  const PROFILE_URL = /^\/api\/user\/image\/profile_[0-9a-f-]{36}\.webp$/;
+  const realPng = () => sharp({ create: { width: 900, height: 900, channels: 3, background: '#468' } }).png().toBuffer();
 
   it('guarda la foto con un nombre nuevo y asigna su URL pública al crear el usuario', async () => {
-    const mockFile = { originalname: 'avatar.png', mimetype: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]) } as any;
+    const mockFile = { originalname: 'avatar.png', mimetype: 'image/png', buffer: await realPng() } as any;
     jest.spyOn(service, 'findOneBy').mockResolvedValue({ id: 'uuid-img-1', email: 'img@sci.local' } as any);
 
     await service.createUser(
@@ -811,7 +824,9 @@ describe('UserService - image upload and fault tolerance', () => {
       mockFile,
     );
 
-    expect(mockStorage.put).toHaveBeenCalledWith(expect.stringMatching(/^uploads\/profiles\/profile_.+\.png$/), mockFile.buffer);
+    // Se guarda procesada: WebP de 512 px.
+    expect(mockStorage.put).toHaveBeenCalledWith(expect.stringMatching(/^uploads\/profiles\/profile_.+\.webp$/), expect.any(Buffer));
+    expect((await sharp(mockStorage.put.mock.calls[0][1]).metadata()).width).toBe(512);
     expect(mockRepo.save).toHaveBeenCalledWith(expect.objectContaining({ urlImage: expect.stringMatching(PROFILE_URL) }));
   });
 
@@ -832,7 +847,7 @@ describe('UserService - image upload and fault tolerance', () => {
 
   it('si falla el almacenamiento, el usuario se crea igual sin foto', async () => {
     mockStorage.put.mockRejectedValue(new Error('Disk full error'));
-    const mockFile = { originalname: 'broken.png', mimetype: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]) } as any;
+    const mockFile = { originalname: 'broken.png', mimetype: 'image/png', buffer: await realPng() } as any;
     jest.spyOn(service, 'findOneBy').mockResolvedValue({ id: 'uuid-img-3', email: 'disk@sci.local', urlImage: null } as any);
 
     await service.createUser({ email: 'disk@sci.local', name: 'D', lastName: 'U', role: ROLES.BASIC } as any, ROLES.ADMIN, mockFile);
@@ -842,11 +857,11 @@ describe('UserService - image upload and fault tolerance', () => {
 
   it('al cambiar la foto de perfil borra la anterior', async () => {
     jest.spyOn(service, 'findOne').mockResolvedValue({ id: 'user-profile-id', urlImage: '/api/user/image/old_profile.png' } as UserEntity);
-    const mockFile = { originalname: 'new_avatar.webp', mimetype: 'image/webp', buffer: Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP')]) } as any;
+    const mockFile = { originalname: 'new_avatar.webp', mimetype: 'image/webp', buffer: await sharp(await realPng()).webp().toBuffer() } as any;
 
     await service.updateProfile('user-profile-id', { name: 'Updated' }, mockFile);
 
-    expect(mockStorage.put).toHaveBeenCalledWith(expect.stringMatching(/^uploads\/profiles\/profile_.+\.webp$/), mockFile.buffer);
+    expect(mockStorage.put).toHaveBeenCalledWith(expect.stringMatching(/^uploads\/profiles\/profile_.+\.webp$/), expect.any(Buffer));
     expect(mockStorage.delete).toHaveBeenCalledWith('uploads/profiles/old_profile.png');
     expect(mockRepo.update).toHaveBeenCalledWith(
       'user-profile-id',
@@ -907,6 +922,7 @@ describe('UserService - corregir el correo de una cuenta sin activar', () => {
           },
         },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
 
@@ -1009,6 +1025,7 @@ describe('UserService - resendActivation (solo administradores)', () => {
           useValue: { get: jest.fn(() => 'https://demo.emerg-ia.com') },
         },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
 
@@ -1069,6 +1086,7 @@ describe('UserService - pendiente de activación vs suspendida o eliminada', () 
         { provide: AuthTokenService, useValue: mockAuthTokenService },
         { provide: ConfigService, useValue: { get: jest.fn(() => 'https://demo.emerg-ia.com') } },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
 
@@ -1175,6 +1193,7 @@ describe('UserService - findOneAuth comprueba el estado en cada petición', () =
         { provide: AuthTokenService, useValue: {} },
         { provide: ConfigService, useValue: { get: jest.fn() } },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
     service = module.get<UserService>(UserService);
@@ -1221,6 +1240,7 @@ describe('UserService - cambiar la contraseña propia', () => {
         { provide: AuthTokenService, useValue: {} },
         { provide: ConfigService, useValue: { get: jest.fn(() => '10') } },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
     service = module.get<UserService>(UserService);
@@ -1316,6 +1336,7 @@ describe('UserService - marca de cambio obligatorio al crear', () => {
           useValue: { get: jest.fn((k: string) => (k === 'REQUIRE_EMAIL_ACTIVATION' ? 'false' : null)) },
         },
         { provide: 'STORAGE_SERVICE', useValue: mockStorageService },
+        ImageProcessingService,
       ],
     }).compile();
     service = module.get<UserService>(UserService);

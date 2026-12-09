@@ -4,8 +4,8 @@ import { Repository } from 'typeorm';
 
 import { handlerError } from '../../common/utils/handlerError.utils';
 import { IStorageService, StoredObject } from '../../common/interfaces/storage.interface';
-import { assertImageFile } from '../../common/services/storage/stored-files';
-import { brandingKey, uniqueFileName } from '../../common/services/storage/storage-keys';
+import { brandingKey } from '../../common/services/storage/storage-keys';
+import { ImageProcessingService, imageInputFrom, processedFileName } from '../../common/services/images/image-processing.service';
 import { InstitutionEntity } from '../entities/institution.entity';
 import { UpdateInstitutionDto } from '../dto/update-institution.dto';
 
@@ -36,6 +36,7 @@ export class InstitutionService {
     private readonly institutionRepository: Repository<InstitutionEntity>,
     @Inject('STORAGE_SERVICE')
     private readonly storage: IStorageService,
+    private readonly imageProcessing: ImageProcessingService,
   ) {}
 
   async find(): Promise<InstitutionEntity> {
@@ -79,11 +80,11 @@ export class InstitutionService {
   /** Reemplaza el logo: guarda el nuevo y borra el anterior (el nombre lleva UUID, así no hay caché viejo). */
   async setLogo(file: Express.Multer.File): Promise<InstitutionEntity> {
     try {
-      assertImageFile(file, 'El logo');
+      const processed = await this.imageProcessing.process(imageInputFrom(file), 'logo');
       const institution = await this.find();
       const previous = institution.logoFileName;
-      const fileName = uniqueFileName('logo', file.originalname, '.png');
-      await this.storage.put(brandingKey(fileName), file.buffer);
+      const fileName = processedFileName('logo', processed.image);
+      await this.storage.put(brandingKey(fileName), processed.image.buffer);
       institution.logoFileName = fileName;
       const saved = await this.institutionRepository.save(institution);
       if (previous) await this.storage.delete(brandingKey(previous)).catch(() => undefined);

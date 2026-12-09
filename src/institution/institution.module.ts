@@ -1,3 +1,4 @@
+import { ImagesModule } from '../common/services/images/images.module';
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -13,6 +14,7 @@ import { UserModule } from '../user/user.module';
     TypeOrmModule.forFeature([InstitutionEntity]),
     forwardRef(() => CommonModule),
     forwardRef(() => UserModule),
+    ImagesModule,
   ],
   controllers: [AppConfigController, InstitutionController],
   providers: [InstitutionService],

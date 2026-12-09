@@ -1,31 +1,17 @@
-import { BadRequestException } from '@nestjs/common';
 import { Response } from 'express';
 import * as path from 'path';
 import { StoredObject } from '../../interfaces/storage.interface';
 
+/**
+ * Tipos de las imágenes **ya guardadas**, para servirlas. Las subidas nuevas pasan por
+ * `ImageProcessingService` (T8.2), que verifica la firma real y guarda WebP o PNG.
+ */
 export const IMAGE_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
   '.webp': 'image/webp',
 };
-
-/** Firma real del archivo: el MIME lo declara el cliente y no basta. */
-export function isImageBuffer(buffer: Buffer | undefined): boolean {
-  if (!buffer || buffer.length < 12) return false;
-  const png = buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  const jpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-  const webp = buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
-  return png || jpeg || webp;
-}
-
-/** JPG, PNG o WebP de verdad (extensión, MIME declarado y contenido coinciden en ser imagen). */
-export function assertImageFile(file: Express.Multer.File | undefined, what: string): void {
-  const ext = path.extname(file?.originalname ?? '').toLowerCase();
-  if (!file || !IMAGE_TYPES[ext] || IMAGE_TYPES[ext] !== (file.mimetype ?? '').toLowerCase() || !isImageBuffer(file.buffer)) {
-    throw new BadRequestException(`${what} debe ser una imagen JPG, PNG o WebP válida.`);
-  }
-}
 
 /** Tipo de contenido por extensión del archivo guardado (nunca el que mandó el cliente). */
 export function contentTypeFor(fileName: string, fallback = 'application/octet-stream'): string {

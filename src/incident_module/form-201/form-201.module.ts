@@ -1,3 +1,4 @@
+import { ImagesModule } from '../../common/services/images/images.module';
 import { Module, forwardRef } from '@nestjs/common';
 import { Form201Controller } from './controllers/form-201.controller';
 import { Form201Service } from './services/form-201.service';
@@ -19,6 +20,7 @@ import { CommonModule } from '../../common/common.module';
     forwardRef(() => ActionModule),
     forwardRef(() => AttendsModule),
     forwardRef(() => CommonModule),
+    ImagesModule,
   ],
   controllers: [Form201Controller],
   providers: [Form201Service],

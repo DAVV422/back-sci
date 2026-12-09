@@ -4,6 +4,10 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 
 import { InstitutionEntity } from '../entities/institution.entity';
 import { DEFAULT_INSTITUTION_NAME, InstitutionService } from './institution.service';
+import { ImageProcessingService } from '../../common/services/images/image-processing.service';
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const sharp: typeof import('sharp').default = require('sharp');
 
 describe('InstitutionService', () => {
   let service: InstitutionService;
@@ -28,6 +32,7 @@ describe('InstitutionService', () => {
         InstitutionService,
         { provide: getRepositoryToken(InstitutionEntity), useValue: repo },
         { provide: 'STORAGE_SERVICE', useValue: storage },
+        ImageProcessingService,
       ],
     }).compile();
     service = module.get(InstitutionService);
@@ -73,16 +78,20 @@ describe('InstitutionService', () => {
 
   it('un logo nuevo reemplaza al anterior y lo borra del almacenamiento', async () => {
     repo.findOne.mockResolvedValue(saved({ logoFileName: 'logo_viejo.png' }));
-    const file = { originalname: 'marca.png', mimetype: 'image/png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]) } as any;
+    const buffer = await sharp({ create: { width: 2000, height: 500, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
+    const file = { originalname: 'marca.png', mimetype: 'image/png', buffer } as any;
     const result = await service.setLogo(file);
-    expect(storage.put).toHaveBeenCalledWith(expect.stringMatching(/^uploads\/branding\/logo_.*\.png$/), file.buffer);
+    // Se guarda procesado (PNG de 1024 px), no el archivo tal cual llegó.
+    const [key, stored] = storage.put.mock.calls[0];
+    expect(key).toMatch(/^uploads\/branding\/logo_.*\.png$/);
+    expect(await sharp(stored).metadata()).toEqual(expect.objectContaining({ format: 'png', width: 1024, height: 256, hasAlpha: true }));
     expect(result.logoFileName).toMatch(/^logo_.*\.png$/);
     expect(storage.delete).toHaveBeenCalledWith('uploads/branding/logo_viejo.png');
   });
 
   it('rechaza un archivo que no es una imagen de verdad', async () => {
     const file = { originalname: 'virus.png', mimetype: 'image/png', buffer: Buffer.from('no soy una imagen') } as any;
-    await expect(service.setLogo(file)).rejects.toThrow('El logo debe ser una imagen');
+    await expect(service.setLogo(file)).rejects.toThrow('El archivo no es una imagen válida');
     expect(storage.put).not.toHaveBeenCalled();
   });
 

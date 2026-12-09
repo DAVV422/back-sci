@@ -1,3 +1,4 @@
+import { ImageProcessingService } from '../../../common/services/images/image-processing.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -10,6 +11,9 @@ import { ActionEntity } from '../../action/entities/action.entity';
 import { EmergencyService } from '../../../organization_module/emergency/services/emergency.service';
 import { UserService } from '../../../user/services/user.service';
 import { EmergencyStatus } from '../../../organization_module/emergency/enums/emergency-status.enum';
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const sharp: typeof import('sharp').default = require('sharp');
 
 describe('Form201Service', () => {
   const mockStorage = {
@@ -67,6 +71,7 @@ describe('Form201Service', () => {
         { provide: EmergencyService, useValue: mockEmergencyService },
         { provide: UserService, useValue: mockUserService },
         { provide: 'STORAGE_SERVICE', useValue: mockStorage },
+        ImageProcessingService,
       ],
     }).compile();
 
@@ -178,14 +183,19 @@ describe('Form201Service', () => {
 
   describe('croquis y mapa de situación (casilla 12)', () => {
     const openForm = { id: 'form-1', code: 'F201-001', isFinalized: false, emergency: mockEmergency, croquisImage: 'croquis_old.png' };
-    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    let png: Buffer;
+    beforeAll(async () => {
+      png = await sharp({ create: { width: 3000, height: 2000, channels: 3, background: '#fff' } }).png().toBuffer();
+    });
 
     it('sube el croquis, guarda el nombre y borra la imagen anterior', async () => {
       form201Repo.findOne.mockResolvedValue(openForm as any);
       await service.setCroquis('form-1', { buffer: png, originalname: 'c.png', mimetype: 'image/png' } as any, 'u-1', 'manager');
 
-      const [key] = mockStorage.put.mock.calls[0];
-      expect(key).toMatch(/^uploads\/croquis\/croquis_[0-9a-f-]{36}\.png$/);
+      // Se guarda procesado: WebP de 2560 px como máximo.
+      const [key, stored] = mockStorage.put.mock.calls[0];
+      expect(key).toMatch(/^uploads\/croquis\/croquis_[0-9a-f-]{36}\.webp$/);
+      expect(await sharp(stored).metadata()).toEqual(expect.objectContaining({ format: 'webp', width: 2560 }));
       expect(form201Repo.update).toHaveBeenCalledWith('form-1', { croquisImage: key.split('/').pop() });
       expect(mockStorage.delete).toHaveBeenCalledWith('uploads/croquis/croquis_old.png');
     });

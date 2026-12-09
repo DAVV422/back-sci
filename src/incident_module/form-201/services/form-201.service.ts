@@ -23,8 +23,8 @@ import { RealtimeService } from '../../../notification/services/realtime.service
 import { IStorageService, StoredObject } from '../../../common/interfaces/storage.interface';
 import { normalizeSituationMap } from '../situation-map';
 import { normalizeAffectedAreasMap } from '../affected-areas-map';
-import { croquisKey, uniqueFileName } from '../../../common/services/storage/storage-keys';
-import { assertImageFile } from '../../../common/services/storage/stored-files';
+import { croquisKey } from '../../../common/services/storage/storage-keys';
+import { ImageProcessingService, imageInputFrom, processedFileName } from '../../../common/services/images/image-processing.service';
 
 @Injectable()
 export class Form201Service {
@@ -41,6 +41,7 @@ export class Form201Service {
     private readonly userService: UserService,
     @Inject('STORAGE_SERVICE')
     private readonly storageService: IStorageService,
+    private readonly imageProcessing: ImageProcessingService,
     @Optional() private readonly realtimeService?: RealtimeService,
   ) {}
 
@@ -325,10 +326,13 @@ export class Form201Service {
   /** Casilla 12: sube o reemplaza la imagen del croquis. */
   async setCroquis(id: string, file: Express.Multer.File, userId: string, userRole: string): Promise<Form201Entity> {
     if (!file) throw new BadRequestException('Adjunta la imagen del croquis en el campo "file".');
-    assertImageFile(file, 'El croquis');
+    // Permisos antes de procesar: no gastar CPU en una subida que se va a rechazar.
     const form201 = await this.loadEditable(id, userId, userRole);
-    const filename = uniqueFileName('croquis', file.originalname, '.png');
-    await this.storageService.put(croquisKey(filename), file.buffer);
+    const processed = await this.imageProcessing.process(imageInputFrom(file), 'croquis', {
+      timezone: form201.emergency?.timezone,
+    });
+    const filename = processedFileName('croquis', processed.image);
+    await this.storageService.put(croquisKey(filename), processed.image.buffer);
     await this.form201Repository.update(id, { croquisImage: filename });
     if (form201.croquisImage) await this.storageService.delete(croquisKey(form201.croquisImage));
     this.logger.log(`[setCroquis] Croquis actualizado. id=${id}`);

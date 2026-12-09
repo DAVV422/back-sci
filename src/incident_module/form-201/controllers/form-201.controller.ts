@@ -11,12 +11,10 @@ import {
   Put,
   Res,
   UploadedFile,
-  UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiParam, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
-import { croquisUploadOptions } from './croquis-upload.options';
+import { ImageUpload } from '../../../common/services/images/image-upload.options';
 import { contentTypeFor, sendStoredObject } from '../../../common/services/storage/stored-files';
 
 import { AuthGuard, RolesGuard } from '../../../auth/guards';
@@ -97,7 +95,7 @@ export class Form201Controller {
   @ApiConsumes('multipart/form-data')
   @ApiBody({ schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } })
   @Put('form201/:id/croquis')
-  @UseInterceptors(FileInterceptor('file', croquisUploadOptions))
+  @ImageUpload()
   async setCroquis(
     @Param('id', ParseUUIDPipe) id: string,
     @UploadedFile() file: Express.Multer.File,

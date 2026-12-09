@@ -41,8 +41,8 @@ import { EmailService } from '../../common/services/email.service';
 import { AuthTokenService } from '../../auth/services/auth-token.service';
 import { AuthTokenType } from '../../auth/entities/auth-token.entity';
 import { IStorageService, StoredObject } from '../../common/interfaces/storage.interface';
-import { profileImageUrl, profileKey, uniqueFileName } from '../../common/services/storage/storage-keys';
-import { assertImageFile } from '../../common/services/storage/stored-files';
+import { profileImageUrl, profileKey } from '../../common/services/storage/storage-keys';
+import { ImageProcessingService, imageInputFrom, processedFileName } from '../../common/services/images/image-processing.service';
 
 /** Entrada del directorio de personal (`GET /user/directory`). */
 export interface UserDirectoryEntry {
@@ -68,6 +68,7 @@ export class UserService {
     private readonly configService: ConfigService,
     @Inject('STORAGE_SERVICE')
     private readonly storageService: IStorageService,
+    private readonly imageProcessing: ImageProcessingService,
   ) { }
 
   private applyUserFilters(
@@ -684,9 +685,9 @@ export class UserService {
 
   /** Valida que sea una imagen real, la guarda con nombre nuevo y devuelve su URL pública. */
   private async saveProfileImage(file: Express.Multer.File): Promise<string> {
-    assertImageFile(file, 'La foto de perfil');
-    const fileName = uniqueFileName('profile', file.originalname, '.png');
-    await this.storageService.put(profileKey(fileName), file.buffer);
+    const processed = await this.imageProcessing.process(imageInputFrom(file), 'avatar');
+    const fileName = processedFileName('profile', processed.image);
+    await this.storageService.put(profileKey(fileName), processed.image.buffer);
     return profileImageUrl(fileName);
   }
 

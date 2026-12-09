@@ -1,3 +1,4 @@
+import { ImageUpload } from '../../common/services/images/image-upload.options';
 import {
   Body,
   Controller,
@@ -9,11 +10,9 @@ import {
   Query,
   Patch,
   Post,
-  UseInterceptors,
   UploadedFile,
   Res,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import {
   ApiBearerAuth,
@@ -54,7 +53,7 @@ export class UserController {
 
   @RolesAccess(ROLES.ADMIN)
   @Post()
-  @UseInterceptors(FileInterceptor('file'))
+  @ImageUpload()
   @ApiConsumes('multipart/form-data', 'application/json')
   async createUser(
     @GetUser('role') currentUserRole: string,
@@ -162,7 +161,7 @@ export class UserController {
   }
 
   @Patch('me')
-  @UseInterceptors(FileInterceptor('file'))
+  @ImageUpload()
   @ApiConsumes('multipart/form-data', 'application/json')
   public async updateMyProfile(
     @GetUser('id') userId: string,
@@ -270,7 +269,7 @@ export class UserController {
   @RolesAccess(ROLES.ADMIN)
   @ApiParam({ name: 'id', type: 'string' })
   @Patch(':id')
-  @UseInterceptors(FileInterceptor('file'))
+  @ImageUpload()
   @ApiConsumes('multipart/form-data', 'application/json')
   public async update(
     @GetUser('role') currentUserRole: string,
