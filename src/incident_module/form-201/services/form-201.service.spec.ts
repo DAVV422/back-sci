@@ -14,6 +14,8 @@ import { EmergencyStatus } from '../../../organization_module/emergency/enums/em
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const sharp: typeof import('sharp').default = require('sharp');
+import { Readable } from 'stream';
+import { EmergencyAccessService } from '../../../organization_module/emergency/services/emergency-access.service';
 
 describe('Form201Service', () => {
   const mockStorage = {
@@ -51,6 +53,7 @@ describe('Form201Service', () => {
       create: jest.fn().mockImplementation((dto) => dto),
       save: jest.fn(),
       update: jest.fn(),
+      manager: { findOne: jest.fn() },
     });
 
     const mockEmergencyService = {
@@ -72,6 +75,7 @@ describe('Form201Service', () => {
         { provide: UserService, useValue: mockUserService },
         { provide: 'STORAGE_SERVICE', useValue: mockStorage },
         ImageProcessingService,
+        { provide: EmergencyAccessService, useValue: { assertParticipantOrManager: jest.fn() } },
       ],
     }).compile();
 
@@ -198,6 +202,26 @@ describe('Form201Service', () => {
       expect(await sharp(stored).metadata()).toEqual(expect.objectContaining({ format: 'webp', width: 2560 }));
       expect(form201Repo.update).toHaveBeenCalledWith('form-1', { croquisImage: key.split('/').pop() });
       expect(mockStorage.delete).toHaveBeenCalledWith('uploads/croquis/croquis_old.png');
+    });
+
+    it('desde la galería copia la foto procesada como croquis (no la referencia)', async () => {
+      form201Repo.findOne.mockResolvedValue(openForm as any);
+      (form201Repo.manager.findOne as jest.Mock).mockResolvedValue({ id: 'img-1', emergencyId: 'emergency-1', fileName: 'img_1.webp' });
+      mockStorage.get.mockResolvedValue({ stream: Readable.from([Buffer.from('webp-data')]), size: 9 });
+      await service.setCroquisFromImage('form-1', 'img-1', 'u-1', 'manager');
+      expect(mockStorage.get).toHaveBeenCalledWith('uploads/emergencies/emergency-1/img_1.webp');
+      const [key, stored] = mockStorage.put.mock.calls[0];
+      expect(key).toMatch(/^uploads\/croquis\/croquis_[0-9a-f-]{36}\.webp$/);
+      expect(stored.toString()).toBe('webp-data');
+      expect(form201Repo.update).toHaveBeenCalledWith('form-1', { croquisImage: key.split('/').pop() });
+      expect(mockStorage.delete).toHaveBeenCalledWith('uploads/croquis/croquis_old.png');
+    });
+
+    it('una foto de otra emergencia se rechaza', async () => {
+      form201Repo.findOne.mockResolvedValue(openForm as any);
+      (form201Repo.manager.findOne as jest.Mock).mockResolvedValue({ id: 'img-1', emergencyId: 'otra', fileName: 'img_1.webp' });
+      await expect(service.setCroquisFromImage('form-1', 'img-1', 'u-1', 'manager')).rejects.toThrow('La foto es de otra emergencia.');
+      expect(mockStorage.put).not.toHaveBeenCalled();
     });
 
     it('rechaza un archivo que no es imagen aunque declare image/png', async () => {

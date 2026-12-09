@@ -9,7 +9,9 @@ import {
   Inject,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
+import { randomUUID } from 'crypto';
+import { Readable } from 'stream';
 
 import { CreateForm201Dto } from '../dto/create-form-201.dto';
 import { UpdateForm201Dto } from '../dto/update-form-201.dto';
@@ -23,7 +25,10 @@ import { RealtimeService } from '../../../notification/services/realtime.service
 import { IStorageService, StoredObject } from '../../../common/interfaces/storage.interface';
 import { normalizeSituationMap } from '../situation-map';
 import { normalizeAffectedAreasMap } from '../affected-areas-map';
-import { croquisKey } from '../../../common/services/storage/storage-keys';
+import { croquisKey, emergencyImageKey } from '../../../common/services/storage/storage-keys';
+import { EmergencyAccessService, SCI_CHARGE } from '../../../organization_module/emergency/services/emergency-access.service';
+import { EmergencyImageEntity } from '../../../organization_module/emergency-image/entities/emergency-image.entity';
+import { CommandPeriod, commandPeriodFor } from '../command-period';
 import { ImageProcessingService, imageInputFrom, processedFileName } from '../../../common/services/images/image-processing.service';
 import { SystemSettingsService } from '../../../common/system-settings/system-settings.service';
 
@@ -43,6 +48,7 @@ export class Form201Service {
     @Inject('STORAGE_SERVICE')
     private readonly storageService: IStorageService,
     private readonly imageProcessing: ImageProcessingService,
+    private readonly emergencyAccess: EmergencyAccessService,
     @Optional() private readonly realtimeService?: RealtimeService,
     @Optional() private readonly systemSettings?: SystemSettingsService,
   ) {}
@@ -343,6 +349,70 @@ export class Form201Service {
     return this.findOne(id);
   }
 
+  /**
+   * Casilla 12 desde la galería (T8.7): **copia** la foto ya procesada como croquis, así queda
+   * aunque la foto no sea oficial y se borre después. Mismos permisos que subir el croquis.
+   */
+  async setCroquisFromImage(id: string, imageId: string, userId: string, userRole: string): Promise<Form201Entity> {
+    const form201 = await this.loadEditable(id, userId, userRole);
+    const image = await this.form201Repository.manager.findOne(EmergencyImageEntity, {
+      where: { id: imageId, deletedAt: IsNull() },
+    });
+    if (!image) throw new NotFoundException('La foto no existe o ya se borró.');
+    if (image.emergencyId !== form201.emergency.id) {
+      throw new BadRequestException('La foto es de otra emergencia.');
+    }
+    const source = await this.storageService.get(emergencyImageKey(image.emergencyId, image.fileName));
+    const filename = `croquis_${randomUUID()}.webp`;
+    await this.storageService.put(croquisKey(filename), await readAll(source.stream));
+    await this.form201Repository.update(id, { croquisImage: filename });
+    if (form201.croquisImage) await this.storageService.delete(croquisKey(form201.croquisImage));
+    this.logger.log(`[setCroquisFromImage] Croquis copiado de la imagen ${imageId}. id=${id}`);
+    this.realtimeService?.notifyEmergency(form201.emergency.id, 'form201', 'update', id);
+    return this.findOne(id);
+  }
+
+  /**
+   * Anexo de la hoja del 201 (T8.7): las imágenes oficiales subidas durante el periodo de mando
+   * de ese 201. El cálculo del periodo vive solo aquí (`commandPeriodFor`).
+   */
+  async findOfficialImages(id: string, userId: string, userRole: string): Promise<{ period: CommandPeriod; items: OfficialImageView[] }> {
+    const form201 = await this.findOne(id);
+    const emergencyId = form201.emergency.id;
+    await this.emergencyAccess.assertParticipantOrManager(emergencyId, userId, userRole);
+    const commanders = await this.attendRepository.find({
+      where: { emergency: { id: emergencyId }, isDeleted: false, chargeSystemName: SCI_CHARGE.INCIDENT_COMMANDER },
+      relations: ['user'],
+    });
+    const period = commandPeriodFor(
+      { authorId: form201.user?.id ?? null, createdAt: form201.createdAt },
+      commanders.map((a) => ({ userId: a.user?.id, start: a.occurredAt ?? a.createdAt, releasedAt: a.releasedAt ?? null })),
+      form201.emergency.createdAt,
+    );
+    const query = this.form201Repository.manager
+      .createQueryBuilder(EmergencyImageEntity, 'image')
+      .leftJoinAndSelect('image.uploadedBy', 'uploadedBy')
+      .where('image.emergency_id = :emergencyId', { emergencyId })
+      .andWhere('image.is_official = true')
+      .andWhere('image.deleted_at IS NULL')
+      .andWhere('image.uploaded_at >= :from', { from: period.from })
+      .orderBy('image.uploaded_at', 'ASC');
+    if (period.to) query.andWhere('image.uploaded_at < :to', { to: period.to });
+    const images = await query.getMany();
+    return {
+      period,
+      items: images.map((image) => ({
+        id: image.id,
+        caption: image.caption ?? null,
+        width: image.width,
+        height: image.height,
+        takenAt: image.takenAt ?? null,
+        uploadedAt: image.uploadedAt,
+        uploadedBy: image.uploadedBy ? { id: image.uploadedBy.id, name: image.uploadedBy.name, lastName: image.uploadedBy.lastName } : null,
+      })),
+    };
+  }
+
   async removeCroquis(id: string, userId: string, userRole: string): Promise<Form201Entity> {
     const form201 = await this.loadEditable(id, userId, userRole);
     if (form201.croquisImage) {
@@ -437,4 +507,21 @@ export class Form201Service {
       throw error;
     }
   }
+}
+
+/** Imagen oficial para el anexo de la hoja del 201. */
+export interface OfficialImageView {
+  readonly id: string;
+  readonly caption: string | null;
+  readonly width: number;
+  readonly height: number;
+  readonly takenAt: Date | null;
+  readonly uploadedAt: Date;
+  readonly uploadedBy: { id: string; name: string; lastName: string } | null;
+}
+
+async function readAll(stream: Readable): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  return Buffer.concat(chunks);
 }

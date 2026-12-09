@@ -110,6 +110,35 @@ export class Form201Controller {
     };
   }
 
+  /** Croquis desde una foto de la galería de la emergencia (T8.7): se copia, no se referencia. */
+  @ApiParam({ name: 'id', type: 'string' })
+  @ApiParam({ name: 'imageId', type: 'string' })
+  @Put('form201/:id/croquis/from-image/:imageId')
+  async setCroquisFromImage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('imageId', ParseUUIDPipe) imageId: string,
+    @GetUser('id') userId: string,
+    @GetUser('role') userRole: string,
+  ): Promise<ApiResponse<Form201Entity>> {
+    return {
+      success: true,
+      statusCode: 200,
+      message: 'Croquis guardado.',
+      data: await this.form201Service.setCroquisFromImage(id, imageId, userId, userRole),
+    };
+  }
+
+  /** Imágenes oficiales del periodo de mando de este 201, para el anexo de la hoja (T8.7). */
+  @ApiParam({ name: 'id', type: 'string' })
+  @Get('form201/:id/official-images')
+  async officialImages(
+    @Param('id', ParseUUIDPipe) id: string,
+    @GetUser('id') userId: string,
+    @GetUser('role') userRole: string,
+  ): Promise<ApiResponse<Awaited<ReturnType<Form201Service['findOfficialImages']>>>> {
+    return { success: true, statusCode: 200, data: await this.form201Service.findOfficialImages(id, userId, userRole) };
+  }
+
   @ApiParam({ name: 'id', type: 'string' })
   @Delete('form201/:id/croquis')
   async removeCroquis(
