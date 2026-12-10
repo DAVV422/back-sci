@@ -97,6 +97,19 @@ describe('ImageProcessingService', () => {
       }
     });
 
+    it('foto de Android de 50 MP (~13 MB, escena de detalle medio): 2560 px y menos de 1 MB', async () => {
+      // Textura de baja frecuencia ampliada + grano leve: comprime como una foto, no como ruido puro.
+      // Con muchísimo detalle (vegetación tupida, ISO alto) el WebP llega a ~2 MB: ver docs/sistema.
+      const scene = await sharp({ create: { width: 255, height: 191, channels: 3, background: '#6a8', noise: { type: 'gaussian', mean: 120, sigma: 50 } } }).png().toBuffer();
+      const grain = await sharp({ create: { width: 8160, height: 6120, channels: 3, background: '#808080', noise: { type: 'gaussian', mean: 128, sigma: 4 } } }).png().toBuffer();
+      const android = await sharp(scene).resize(8160, 6120, { kernel: 'cubic' }).composite([{ input: grain, blend: 'overlay' }]).jpeg({ quality: 95 }).toBuffer();
+      expect(android.length).toBeGreaterThan(10 * 1024 * 1024);
+
+      const result = await service.process({ buffer: android, originalName: 'IMG_20261209_103015.jpg' }, 'photo');
+      expect([result.image.width, result.image.height]).toEqual([2560, 1920]);
+      expect(result.image.sizeBytes).toBeLessThan(1024 * 1024);
+    });
+
     it('HEIC (libheif, decodificado aparte): WebP con miniatura', async () => {
       const result = await service.process({ buffer: fixture('libheif-example.heic'), originalName: 'IMG_2041.HEIC' }, 'photo');
       expect(result.originalFormat).toBe('heic');

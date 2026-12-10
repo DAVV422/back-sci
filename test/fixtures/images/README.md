@@ -4,6 +4,7 @@ Archivos reales que no se pueden generar en las pruebas. Las demás muestras de 
 cámara de ~30 MB con EXIF, PNG con transparencia, TIFF, AVIF, GIF animado, JPEG truncado,
 «políglota», bomba de píxeles, SVG con script, HTML/PDF renombrados) se generan en
 `src/common/services/images/image-processing.service.spec.ts`, para no guardar archivos grandes en git.
+La misma batería se sube al endpoint real en `front-sci/e2e/tests/33-image-battery-api.spec.ts` (T8.9).
 
 | Archivo | Qué es | Origen |
 |:---|:---|:---|

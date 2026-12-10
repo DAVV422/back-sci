@@ -1115,6 +1115,89 @@ El organigrama SCI se estructura dinámicamente mediante dos atributos en `Charg
 
 ---
 
+### 3.16 Imágenes de la Emergencia (fase 8)
+
+Fotos que sube el personal durante la emergencia; el **CI** elige cuáles quedan **oficialmente**
+registradas. Las no oficiales se borran a los N días de finalizar o cancelar (decisiones 41 a 43).
+
+**Procesamiento al subir (T8.2):** el peso del archivo no limita. El servidor reconoce el formato
+por su firma (nunca por la extensión ni el MIME), decodifica, aplica la orientación EXIF y vuelve
+a codificar **desde los píxeles** a WebP (lado mayor 2560 px, ajustable por el suadmin) con una
+miniatura de 480 px. No sobrevive nada del archivo original: ni metadatos ni contenido incrustado.
+La fecha de captura y el GPS se guardan aparte, en columnas.
+
+| Se acepta | Se rechaza (400, mensaje en castellano) |
+|:---|:---|
+| JPEG, PNG, WebP, HEIC/HEIF, AVIF, TIFF, GIF (primer cuadro) | RAW (`.CR2`, `.CR3`, `.NEF`, `.DNG`, `.RAF`, `.RW2`): «expórtala a JPEG» |
+| | SVG, HTML, PHP, PDF u otro archivo con extensión de imagen |
+| | Imagen dañada o incompleta; más de 120 MP; menos de 64 × 64 px |
+
+Las imágenes **no** entran al lote `/api/sync/batch` (son binarias): el móvil las sube con
+`POST /api/emergency/:id/images` y `clientGeneratedId` para reintentar sin duplicar.
+
+#### `POST /api/emergency/:id/images`
+- **Descripción**: Sube una imagen. Responde `201` con la imagen ya procesada (`EmergencyImageView`).
+- **Acceso**: personal **asignado activo** o rol ≥ `manager`, con la emergencia **pendiente o activa**. Cuenta para el máximo de subidas (por defecto 50).
+- **Body** (`multipart/form-data`): `file` (obligatorio), `caption` (opcional, máx. 300), `clientGeneratedId` (UUID opcional: un reintento devuelve la imagen ya creada).
+- **Errores**: `400` formato o archivo inválido, máximo alcanzado («Se alcanzó el máximo de N imágenes para esta emergencia.») o emergencia cerrada; `403` no asignado.
+
+#### `GET /api/emergency/:id/images`
+- **Descripción**: Imágenes vigentes (de la más vieja a la más nueva), contadores (`uploadedCount`, `officialCount`), límites vigentes (`uploadLimit`, `officialLimit`, `purgeAt`) y permisos de quien consulta (`canUpload`, `canMarkOfficial`, `canChangeLimits`, `selectionClosed`). Cada imagen trae `canEdit` y `canDelete`.
+- **Acceso**: quien participó en la emergencia (asignación activa o liberada) o rol ≥ `manager`.
+
+#### `PUT /api/emergency/:id/images/official`
+- **Descripción**: Reemplaza la selección de oficiales con la lista enviada (`[]` desmarca todas). Deja una entrada en la bitácora («Imágenes oficiales: 2 (antes 0)»). Responde la lista completa.
+- **Acceso**: **solo el CI vigente**, sin el atajo de manager+ (decisión 41). Tras un traspaso, el nuevo CI cambia lo que marcó el anterior. Con la emergencia cerrada se puede cambiar hasta `purgeAt`.
+- **Body**: `{ "imageIds": ["uuid", "..."] }` (máx. 100).
+- **Errores**: `400` supera el máximo de oficiales (por defecto 10); `403` no es el CI vigente; `409` «Las imágenes no oficiales ya se borraron; la selección quedó cerrada.»
+
+#### `PATCH /api/emergency/:id/images/limits`
+- **Descripción**: Límites propios de esta emergencia. `null` vuelve a los del sistema.
+- **Acceso**: solo `suadmin`.
+- **Body**: `{ "uploadLimit": 1..500 | null, "officialLimit": 1..100 | null }`.
+
+#### `GET /api/emergency-image/:id/file` | `GET /api/emergency-image/:id/thumb`
+- **Descripción**: La imagen o su miniatura, en `image/webp`, con `Cache-Control: private`. No hay URL pública: siempre con sesión.
+- **Acceso**: como `GET /api/emergency/:id/images`. `404` si la imagen se borró.
+
+#### `PATCH /api/emergency-image/:id`
+- **Descripción**: Cambia la descripción. `{ "caption": "texto" | null }`.
+- **Acceso**: quien la subió o el CI vigente.
+
+#### `DELETE /api/emergency-image/:id`
+- **Descripción**: Borra la imagen (borrado lógico, `deleted_reason = 'user'`; el archivo se elimina).
+- **Acceso**: quien la subió o el CI vigente, con la emergencia **abierta**.
+
+#### `POST /api/emergency-images/purge-expired`
+- **Descripción**: Corre ahora el borrado de las no oficiales cuyo plazo venció (también corre solo, todos los días a las 03:00 de Bolivia). Responde `{ emergencies, images }`.
+- **Acceso**: solo `suadmin`.
+
+#### `PUT /api/form201/:id/croquis/from-image/:imageId`
+- **Descripción**: Usa una foto de la galería como croquis del 201. Se **copia** (no se referencia): el croquis sigue aunque luego se borre la foto.
+- **Acceso**: el mismo que para subir un croquis al 201.
+
+#### `GET /api/form201/:id/official-images`
+- **Descripción**: Las imágenes oficiales subidas durante el periodo de mando de ese 201, para el anexo de su hoja impresa.
+- **Acceso**: quien participó o rol ≥ `manager`.
+
+#### `GET /api/system-settings` | `PATCH /api/system-settings`
+- **Descripción**: Parámetros del sistema. Hoy, solo los de imágenes.
+- **Acceso**: solo `suadmin`.
+- **Body** (`PATCH`, todos opcionales):
+  ```json
+  { "images": { "uploadLimitPerEmergency": 50, "officialLimitPerEmergency": 10, "purgeAfterDays": 15, "maxLongSidePx": 2560 } }
+  ```
+  Rangos: subidas 1–500, oficiales 1–100 (no más que las subidas), días 1–365, lado mayor 1024–6000 px.
+
+### 3.17 Informe de la Emergencia (`/api/emergency/:id/report`)
+
+#### `GET /api/emergency/:id/report`
+- **Descripción**: Toda la emergencia en una respuesta, para la hoja imprimible del informe (T8.8): identificación, tiempos, línea de estados, evaluación inicial, mando, personal (mismo cálculo que la casilla 14 del 201), planificación de cada 201, víctimas (triage vigente), recursos, bitácora opcional e imágenes oficiales. `isDraft: true` con la emergencia abierta.
+- **Acceso**: quien fue **CI** en algún mando (asignación con cargo de CI, activa o liberada) o rol ≥ `manager`. El resto, `403`.
+- **Query**: `log=none|all|manual` (por defecto `none`; `manual` excluye las entradas del sistema), `patients=true` (detalle por paciente: exige permiso de pacientes, si no `403`), `images=false` (omite las imágenes).
+
+---
+
 ## 4. Auditoría de Flujos de Punta a Punta (End-to-End)
 
 | Flujo Funcional | Componentes Involucrados | Estado en Backend | Observaciones de Integración Frontend |
