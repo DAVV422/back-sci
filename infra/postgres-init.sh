@@ -20,3 +20,4 @@ EOSQL
 crear_institucion demo "$DEMO_PASSWORD"
 crear_institucion test "$TEST_PASSWORD"
 crear_institucion fru "$FRU_PASSWORD"
+crear_institucion fundasol "$FUNDASOL_PASSWORD"

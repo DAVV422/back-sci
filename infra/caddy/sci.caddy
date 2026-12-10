@@ -45,6 +45,10 @@ fru.emerg-ia.com {
 	import sci_institucion 3003
 }
 
+fundasol.emerg-ia.com {
+	import sci_institucion 3004
+}
+
 # El dominio principal queda para la presentación del proyecto.
 emerg-ia.com, www.emerg-ia.com {
 	encode gzip

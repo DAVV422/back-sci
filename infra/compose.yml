@@ -55,6 +55,7 @@ services:
       DEMO_PASSWORD: ${DEMO_DB_PASSWORD:?}
       TEST_PASSWORD: ${TEST_DB_PASSWORD:?}
       FRU_PASSWORD: ${FRU_DB_PASSWORD:?}
+      FUNDASOL_PASSWORD: ${FUNDASOL_DB_PASSWORD:?}
     volumes:
       - ./datos/postgres:/var/lib/postgresql/data
       - ./postgres-init.sh:/docker-entrypoint-initdb.d/10-sci.sh:ro
@@ -141,3 +142,28 @@ services:
       - ./datos/fru:/app/data
     ports:
       - "127.0.0.1:3003:3000"
+
+  api-fundasol:
+    <<: *api
+    environment:
+      <<: *api-env
+      DB_DATABASE: sci_fundasol
+      DB_USERNAME: sci_fundasol
+      DB_PASSWORD: ${FUNDASOL_DB_PASSWORD:?}
+      INSTITUTION_NAME: ${FUNDASOL_INSTITUTION_NAME:-Fundasol}
+      INSTITUTION_SHORT_NAME: ${FUNDASOL_INSTITUTION_SHORT_NAME:-FUNDASOL}
+      SMTP_FROM: ${FUNDASOL_SMTP_FROM:-Fundasol <no-reply@mail.emerg-ia.com>}
+      APP_URL: https://fundasol.emerg-ia.com
+      FRONTEND_URL: https://fundasol.emerg-ia.com
+      CORS_ORIGINS: https://fundasol.emerg-ia.com
+      JWT_AUTH: ${FUNDASOL_JWT_AUTH:?}
+      JWT_RECOVERY: ${FUNDASOL_JWT_RECOVERY:?}
+      JWT_REFRESH_SECRET: ${FUNDASOL_JWT_REFRESH:?}
+      ADMIN_EMAIL: ${FUNDASOL_ADMIN_EMAIL:?}
+      ADMIN_PASSWORD: ${FUNDASOL_ADMIN_PASSWORD:?}
+      ADMIN_NAME: ${FUNDASOL_ADMIN_NAME:-Administrador}
+      ADMIN_LAST_NAME: ${FUNDASOL_ADMIN_LAST_NAME:-FUNDASOL}
+    volumes:
+      - ./datos/fundasol:/app/data
+    ports:
+      - "127.0.0.1:3004:3000"
