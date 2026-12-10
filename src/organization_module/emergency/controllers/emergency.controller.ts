@@ -36,13 +36,17 @@ import { ApiResponse } from '../../../common/interfaces/responseMessage.interfac
 import { ROLES } from '../../../common/constants';
 import { EmergencyEntity } from '../entities/emergency.entity';
 import { EmergencyStateChangeEntity } from '../entities/emergency-state-change.entity';
+import { EmergencyFinalReport, EmergencyFinalReportService, ReportLogOption } from '../services/emergency-report.service';
 
 @ApiTags('Emergency')
 @ApiBearerAuth()
 @UseGuards(AuthGuard, RolesGuard)
 @Controller('emergency')
 export class EmergencyController {
-  constructor(private readonly emergencyService: EmergencyService) {}
+  constructor(
+    private readonly emergencyService: EmergencyService,
+    private readonly finalReport: EmergencyFinalReportService,
+  ) {}
 
   @Post()
   async createEmergency(
@@ -194,6 +198,32 @@ export class EmergencyController {
       message: 'Comandante de Incidente inicial asignado exitosamente.',
       data,
     };
+  }
+
+  /**
+   * Informe completo de la emergencia (T8.8): el CI (vigente o de algún mando) o manager+.
+   * `?log=all|manual` incluye la bitácora; `?patients=true` el detalle por paciente (con permiso);
+   * `?images=false` omite las imágenes oficiales.
+   */
+  @ApiParam({ name: 'id', type: 'string' })
+  @ApiQuery({ name: 'log', required: false, enum: ['none', 'all', 'manual'] })
+  @ApiQuery({ name: 'patients', required: false, type: Boolean })
+  @ApiQuery({ name: 'images', required: false, type: Boolean })
+  @Get(':id/report')
+  public async report(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('log') log: string | undefined,
+    @Query('patients') patients: string | undefined,
+    @Query('images') images: string | undefined,
+    @GetUser('id') userId: string,
+    @GetUser('role') role: string,
+  ): Promise<ApiResponse<EmergencyFinalReport>> {
+    const options = {
+      log: (['all', 'manual'].includes(log ?? '') ? log : 'none') as ReportLogOption,
+      patients: patients === 'true',
+      images: images !== 'false',
+    };
+    return { success: true, statusCode: 200, data: await this.finalReport.build(id, { id: userId, role }, options) };
   }
 
   @ApiParam({ name: 'id', type: 'string' })

@@ -91,6 +91,23 @@ describe('EmergencyAccessService', () => {
     });
   });
 
+  describe('assertWasCommanderOrManager (informe, T8.8)', () => {
+    it('un CI de un mando anterior (asignación liberada) puede', async () => {
+      attendRepository.findOne.mockResolvedValue({ id: 'attend-ci', isActive: false });
+      await expect(service.assertWasCommanderOrManager('em-1', 'user-1', 'basic')).resolves.toBeUndefined();
+      expect(attendRepository.findOne).toHaveBeenCalledWith({
+        where: { emergency: { id: 'em-1' }, user: { id: 'user-1' }, isDeleted: false, chargeSystemName: In(['incident_commander']) },
+      });
+    });
+
+    it('manager+ pasa sin consultar; un asignado que nunca fue CI no', async () => {
+      await expect(service.assertWasCommanderOrManager('em-1', 'user-1', 'manager')).resolves.toBeUndefined();
+      expect(attendRepository.findOne).not.toHaveBeenCalled();
+      attendRepository.findOne.mockResolvedValue(null);
+      await expect(service.assertWasCommanderOrManager('em-1', 'user-2', 'basic')).rejects.toThrow(ForbiddenException);
+    });
+  });
+
   describe('assertCanViewPatients (decisión 18)', () => {
     it.each(['advanced', 'manager', 'admin', 'suadmin'])(
       'rol %s ve pacientes sin consultar asignaciones',

@@ -140,6 +140,22 @@ export class EmergencyAccessService {
   }
 
   /**
+   * Informe completo de la emergencia (T8.8): manager+ o quien fue Comandante del Incidente en
+   * algún mando (asignación con cargo de CI, activa o liberada). El resto del personal, no.
+   */
+  public async assertWasCommanderOrManager(
+    emergencyId: string,
+    userId: string,
+    userRole: string,
+    message = 'El informe de la emergencia solo lo imprime quien fue su Comandante del Incidente o un usuario con rol Manager o superior.',
+  ): Promise<void> {
+    if (this.isManagerOrAbove(userRole)) return;
+    if (await this.hasAttend(emergencyId, userId, { activeOnly: false, chargeSystemNames: [SCI_CHARGE.INCIDENT_COMMANDER] })) return;
+    this.logger.warn(`[assertWasCommanderOrManager] Acceso denegado: userId=${userId} nunca fue CI de emergencia=${emergencyId}`);
+    throw new ForbiddenException(message);
+  }
+
+  /**
    * El Comandante del Incidente **vigente** de la emergencia, sin el atajo de manager+ (marcar las
    * imágenes oficiales es decisión del CI, decisión 41):
    * - abierta: quien tiene la asignación activa de CI;

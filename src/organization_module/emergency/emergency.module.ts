@@ -9,6 +9,8 @@ import { EmergencyEntity } from './entities/emergency.entity';
 import { InitialAssessmentEntity } from './entities/initial-assessment.entity';
 import { ActionEntity } from './../../incident_module/action/entities/action.entity';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { EmergencyFinalReportService } from './services/emergency-report.service';
+import { DataSinceService } from '../../report_module/services/data-since.service';
 import { UserModule } from './../../user/user.module';
 import { DataFireEntity } from './entities/dataFires.entity';
 import { DataFireController } from './controllers/dataFire.controller';
@@ -43,6 +45,9 @@ import { EmergencyTypeModule } from '../emergency-type/emergency-type.module';
     DataFireService,
     InitialAssessmentService,
     EmergencyAccessService,
+    EmergencyFinalReportService,
+    // Corte de T1.7 para el cálculo de horas (sin estado: una instancia más no molesta).
+    DataSinceService,
   ],
   exports: [
     TypeOrmModule,

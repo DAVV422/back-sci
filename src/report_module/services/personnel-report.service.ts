@@ -93,7 +93,7 @@ export interface CommandTransfersData {
   items: CommandTransferEmergencyRow[];
 }
 
-interface RawOrgEvent {
+export interface RawOrgEvent {
   attend_id: string;
   emergency_id: string;
   emergency_code: string;
