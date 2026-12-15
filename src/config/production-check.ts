@@ -1,3 +1,5 @@
+import { aiProductionProblems } from '../ai_module/config/ai-config';
+
 /**
  * Con APP_PROD=true la API no arranca con secretos de ejemplo o débiles: es preferible caerse al
  * desplegar que quedar expuesta (antes, sin JWT_AUTH, se firmaba con la palabra "secret").
@@ -25,6 +27,7 @@ export function productionConfigProblems(env: EnvLike = process.env): string[] {
   if (!origins.length || origins.includes('*')) {
     problems.push('CORS_ORIGINS (o FRONTEND_URL) debe listar los dominios del front; "*" no se admite en producción.');
   }
+  problems.push(...aiProductionProblems(env));
   return problems;
 }
 
