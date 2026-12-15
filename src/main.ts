@@ -7,7 +7,7 @@ import { getCorsOptions } from './common/constants';
 import { Logger } from 'nestjs-pino';
 import { ValidationPipe, ClassSerializerInterceptor } from '@nestjs/common';
 import { DocumentBuilder } from '@nestjs/swagger';
-import { SwaggerModule } from '@nestjs/swagger/dist';
+import { SwaggerModule } from '@nestjs/swagger';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { TraceIdMiddleware } from './common/middleware/trace-id.middleware';
 import helmet from 'helmet';

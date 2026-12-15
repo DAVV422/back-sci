@@ -52,6 +52,17 @@ describe('HttpExceptionFilter', () => {
     });
   });
 
+  it.each([
+    ['Unexpected file field - foto', 'El archivo debe ir en el campo "file".'],
+    ['Unexpected field', 'El archivo debe ir en el campo "file".'],
+    ['Multipart: Unexpected end of form', 'La subida se cortó antes de terminar. Intenta de nuevo.'],
+    ['Otro - mensaje', 'Otro - mensaje'],
+  ])('traduce los errores de multer: %s', (raw, expected) => {
+    const host: any = buildMockHost();
+    filter.catch(new BadRequestException(raw), host);
+    expect(getBody(host).message).toBe(expected);
+  });
+
   it('formats a NotFoundException as ApiErrorResponse with statusCode 404', () => {
     const host: any = buildMockHost();
     filter.catch(new NotFoundException('Not found'), host);

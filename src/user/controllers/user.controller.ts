@@ -20,7 +20,7 @@ import {
   ApiParam,
   ApiQuery,
   ApiTags,
-} from '@nestjs/swagger/dist';
+} from '@nestjs/swagger';
 
 import { RolesAccess } from '../../auth/decorators/roles.decorator';
 import { PublicAccess } from '../../auth/decorators/public.decorator';

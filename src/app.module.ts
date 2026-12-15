@@ -31,6 +31,7 @@ import { ReportModule } from './report_module/report.module';
 import { SystemSettingsModule } from './common/system-settings/system-settings.module';
 import { EmergencyImageModule } from './organization_module/emergency-image/emergency-image.module';
 import { TraceIdMiddleware } from './common/middleware/trace-id.middleware';
+import { EmptyBodyMiddleware } from './common/middleware/empty-body.middleware';
 
 @Module({
   imports: [
@@ -85,6 +86,6 @@ import { TraceIdMiddleware } from './common/middleware/trace-id.middleware';
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(TraceIdMiddleware).forRoutes('*');
+    consumer.apply(TraceIdMiddleware, EmptyBodyMiddleware).forRoutes('{*splat}');
   }
 }
