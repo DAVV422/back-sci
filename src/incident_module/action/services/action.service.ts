@@ -7,7 +7,7 @@ import {
   Inject,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import * as path from 'path';
 
 import { CreateActionDto } from './../dto/create-action.dto';
@@ -28,6 +28,7 @@ export interface AudioFile {
   mimeType: string;
   fileName: string;
 }
+import { AiJobService } from '../../../ai_module/queue/ai-job.service';
 import { RealtimeService } from '../../../notification/services/realtime.service';
 
 @Injectable()
@@ -44,6 +45,7 @@ export class ActionService {
     private readonly emergencyAccessService: EmergencyAccessService,
     @Inject('STORAGE_SERVICE')
     private readonly storageService: IStorageService,
+    private readonly aiJobs: AiJobService,
     @Optional() private readonly realtimeService?: RealtimeService,
   ) {}
 
@@ -58,6 +60,13 @@ export class ActionService {
       throw new BadRequestException('El audio indicado no existe o no pertenece a este usuario y emergencia.');
     }
     return key;
+  }
+
+  /** Guarda el audio y, con la IA encendida, encola su transcripción en la misma transacción. */
+  private async saveAudio(manager: EntityManager, audio: AudioEntity): Promise<AudioEntity> {
+    const saved = await manager.save(audio);
+    await this.aiJobs.enqueueAudio(manager, saved.id);
+    return saved;
   }
 
   public async findOne(id: string): Promise<ActionEntity> {
@@ -113,12 +122,12 @@ export class ActionService {
       }
       const user = await this.userService.findOne(userId);
 
-      let savedAudio: AudioEntity | undefined = undefined;
+      let newAudio: AudioEntity | undefined = undefined;
 
       if (audio) {
         const pathAudio = await this.resolveOwnAudioKey(audio.pathAudio, userId, emergencyEntity.id);
         this.logger.log(`[create] Guardando registro de audio asociado. key=${pathAudio}`);
-        const audioCreate = this.audioRepository.create({
+        newAudio = this.audioRepository.create({
           pathAudio,
           duration: audio.duration ?? 0,
           processed: audio.processed ?? false,
@@ -130,19 +139,21 @@ export class ActionService {
           emergency: emergencyEntity,
           user: user,
         });
-        savedAudio = await this.audioRepository.save(audioCreate);
       }
 
       const action = this.actionRepository.create({
         ...(createActionDto.clientGeneratedId ? { id: createActionDto.clientGeneratedId } : {}),
         ...createAction,
-        source: savedAudio ? 'voice' : 'manual',
+        source: newAudio ? 'voice' : 'manual',
         emergency: { id: emergencyEntity.id },
         user: user,
-        audio: savedAudio,
       });
 
-      const savedAction = await this.actionRepository.save(action);
+      // Audio, trabajo de IA y acción, todo o nada.
+      const savedAction = await this.actionRepository.manager.transaction(async (manager) => {
+        if (newAudio) action.audio = await this.saveAudio(manager, newAudio);
+        return manager.save(action);
+      });
       this.logger.log(`[create] Acción de bitácora registrada con éxito. id=${savedAction.id}, emergencyId=${emergencyEntity.id}`);
       return await this.findOne(savedAction.id);
     } catch (error) {
@@ -180,12 +191,13 @@ export class ActionService {
         action: action,
       });
 
-      const savedAudio = await this.audioRepository.save(audio);
-      action.audio = savedAudio;
       action.source = 'voice';
-      await this.actionRepository.save(action);
+      await this.actionRepository.manager.transaction(async (manager) => {
+        action.audio = await this.saveAudio(manager, audio);
+        await manager.save(action);
+      });
 
-      this.logger.log(`[attachAudioToAction] Audio adjuntado exitosamente. actionId=${actionId}, audioId=${savedAudio.id}`);
+      this.logger.log(`[attachAudioToAction] Audio adjuntado exitosamente. actionId=${actionId}, audioId=${action.audio.id}`);
       return await this.findOne(action.id);
     } catch (error) {
       handlerError(error, this.logger);

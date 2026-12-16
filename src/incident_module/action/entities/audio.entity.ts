@@ -2,6 +2,7 @@ import { Column, Entity, JoinColumn, ManyToOne, OneToOne } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { EmergencyEntity } from '../../../organization_module/emergency/entities/emergency.entity';
 import { UserEntity } from '../../../user/entities/user.entity';
+import type { AudioAiStatus } from '../../../ai_module/queue/ai-status';
 import { ActionEntity } from './action.entity';
 
 @Entity({ name: 'audio' })
@@ -33,6 +34,10 @@ export class AudioEntity extends BaseEntity {
     comment: 'Indica si el audio ya fue procesado por el pipeline de NLP',
   })
   processed: boolean;
+
+  /** En qué va su procesamiento (T5.3). Null: se guardó con la IA apagada. Lo mantiene `AiJobService`. */
+  @Column({ name: 'ai_status', type: 'varchar', length: 30, nullable: true, insert: false, update: false })
+  aiStatus?: AudioAiStatus | null;
 
   @Column({
     name: 'file_name',

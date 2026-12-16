@@ -7,6 +7,7 @@ import { AudioEntity } from './entities/audio.entity';
 import { UserModule } from './../../user/user.module';
 import { EmergencyModule } from './../../organization_module/emergency/emergency.module';
 import { CommonModule } from '../../common/common.module';
+import { AiModule } from '../../ai_module/ai.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { CommonModule } from '../../common/common.module';
     forwardRef(() => UserModule),
     forwardRef(() => EmergencyModule),
     forwardRef(() => CommonModule),
+    AiModule,
   ],
   controllers: [ActionController],
   providers: [ActionService],

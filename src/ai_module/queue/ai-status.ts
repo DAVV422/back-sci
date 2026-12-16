@@ -1,0 +1,19 @@
+/** Etapas de una nota de voz, en orden. */
+export type AiStage = 'transcribe' | 'extract';
+
+export type AiJobStatus = 'pending' | 'running' | 'done' | 'failed';
+
+/** `audio.ai_status`: lo que la bitácora muestra de cada nota. */
+export type AudioAiStatus =
+  | 'queued'
+  | 'transcribing'
+  | 'extracting'
+  | 'awaiting_confirmation'
+  | 'done'
+  | 'failed'
+  | 'skipped';
+
+export const RUNNING_STATUS: Readonly<Record<AiStage, AudioAiStatus>> = {
+  transcribe: 'transcribing',
+  extract: 'extracting',
+};

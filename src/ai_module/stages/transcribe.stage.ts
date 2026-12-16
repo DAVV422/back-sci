@@ -1,0 +1,73 @@
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import * as path from 'node:path';
+import { buffer } from 'node:stream/consumers';
+import { Repository } from 'typeorm';
+import { IStorageService } from '../../common/interfaces/storage.interface';
+import { audioKeyFromPath } from '../../common/services/storage/storage-keys';
+import { AUDIO_TYPES } from '../../common/services/storage/stored-files';
+import { AudioEntity } from '../../incident_module/action/entities/audio.entity';
+import { AiProviderError } from '../ai-provider.error';
+import { AI_CONFIG, AiConfig, AiStageConfig } from '../config/ai-config';
+import { SpeechToTextProvider, STT_PROVIDER } from '../interfaces/speech-to-text-provider.interface';
+import { StageHandler, StageResult } from './stage-handler.interface';
+
+const LANGUAGE = 'es-BO';
+
+/** Voz a texto. Las pistas de vocabulario, el límite de duración y los metadatos llegan en T5.4. */
+@Injectable()
+export class TranscribeStage implements StageHandler {
+  readonly stage = 'transcribe';
+  readonly provider: string;
+  readonly config: AiStageConfig;
+
+  constructor(
+    @InjectRepository(AudioEntity) private readonly audios: Repository<AudioEntity>,
+    @Inject('STORAGE_SERVICE') private readonly storage: IStorageService,
+    @Inject(STT_PROVIDER) private readonly stt: SpeechToTextProvider,
+    @Inject(AI_CONFIG) config: AiConfig,
+  ) {
+    this.provider = stt.name;
+    this.config = config.stt;
+  }
+
+  async run(audioId: string, signal: AbortSignal): Promise<StageResult> {
+    const audio = await this.audios.findOne({ where: { id: audioId }, relations: ['action'] });
+    // Una nota que se borró mientras esperaba no debe salir del servidor.
+    if (!audio || audio.isDeleted || audio.action?.isDeleted) return { audioStatus: 'skipped' };
+
+    const key = audioKeyFromPath(audio.pathAudio);
+    const result = await this.stt.transcribe(
+      {
+        audio: await this.read(key),
+        mimeType: AUDIO_TYPES[path.extname(key).toLowerCase()] ?? 'application/octet-stream',
+        fileName: audio.fileName,
+        durationSeconds: Number(audio.duration) || undefined,
+        language: LANGUAGE,
+      },
+      signal,
+    );
+    // PostgreSQL no admite el carácter nulo en un texto.
+    const transcription = result.text.replace(/\0/g, '').trim();
+    return {
+      audioStatus: transcription ? 'extracting' : 'skipped',
+      next: transcription ? 'extract' : undefined,
+      usage: { billedSeconds: result.billedSeconds },
+      save: async (manager) => {
+        await manager.update(AudioEntity, audioId, { transcription });
+      },
+    };
+  }
+
+  private async read(key: string): Promise<Buffer> {
+    try {
+      return await buffer((await this.storage.get(key)).stream);
+    } catch (error) {
+      const missing = error instanceof NotFoundException;
+      throw new AiProviderError(missing ? 'El archivo de audio no existe.' : 'No se pudo leer el archivo de audio.', {
+        retryable: !missing,
+        cause: error,
+      });
+    }
+  }
+}

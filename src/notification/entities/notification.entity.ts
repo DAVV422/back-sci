@@ -15,7 +15,8 @@ export type NotificationType =
   | 'emergency_state_change'
   | 'sync_conflict'
   | 'resource_assigned'
-  | 'assignment';
+  | 'assignment'
+  | 'ai_failed';
 
 @Entity('notification')
 export class NotificationEntity {

@@ -30,7 +30,7 @@ import { InstitutionModule } from './institution/institution.module';
 import { ReportModule } from './report_module/report.module';
 import { SystemSettingsModule } from './common/system-settings/system-settings.module';
 import { EmergencyImageModule } from './organization_module/emergency-image/emergency-image.module';
-import { AiModule } from './ai_module/ai.module';
+import { AiWorkerModule } from './ai_module/ai-worker.module';
 import { TraceIdMiddleware } from './common/middleware/trace-id.middleware';
 import { EmptyBodyMiddleware } from './common/middleware/empty-body.middleware';
 
@@ -73,7 +73,7 @@ import { EmptyBodyMiddleware } from './common/middleware/empty-body.middleware';
     NotificationModule,
     InstitutionModule,
     ReportModule,
-    AiModule,
+    AiWorkerModule,
   ],
   providers: [
     {

@@ -18,6 +18,8 @@ import { VALIDATION_OPTIONS } from './common/validation/validation-options';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
   app.useLogger(app.get(Logger));
+  // Al detener el contenedor, la cola de IA termina o devuelve lo que tiene en curso (T5.3).
+  app.enableShutdownHooks();
 
   // Con APP_PROD=true no se arranca con secretos de ejemplo (aquí el .env ya está cargado).
   assertProductionConfig();

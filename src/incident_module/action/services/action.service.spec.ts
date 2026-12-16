@@ -5,6 +5,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { ActionService } from './action.service';
 import { ActionEntity } from '../entities/action.entity';
 import { AudioEntity } from '../entities/audio.entity';
+import { AiJobService } from '../../../ai_module/queue/ai-job.service';
 import { EmergencyService } from '../../../organization_module/emergency/services/emergency.service';
 import { EmergencyAccessService } from '../../../organization_module/emergency/services/emergency-access.service';
 import { UserService } from '../../../user/services/user.service';
@@ -16,6 +17,8 @@ describe('ActionService', () => {
   let mockStorage: any;
   let mockAudioRepo: any;
   let mockActionRepo: any;
+  let mockManager: any;
+  let mockAiJobs: any;
 
   const mockEmergencyAccessService = {
     assertMember: jest.fn().mockResolvedValue(undefined),
@@ -30,10 +33,12 @@ describe('ActionService', () => {
       findOne: jest.fn(),
       assertEditable: jest.fn(),
     };
+    mockManager = { save: jest.fn(async (data: any) => ({ id: data.pathAudio ? 'aud-1' : 'act-1', ...data })) };
+    mockAiJobs = { enqueueAudio: jest.fn().mockResolvedValue(undefined) };
     mockActionRepo = {
+      manager: { transaction: jest.fn((work: any) => work(mockManager)) },
       findOne: jest.fn(),
       create: jest.fn((data: any) => ({ ...data })),
-      save: jest.fn(async (data: any) => ({ id: 'act-1', ...data })),
       update: jest.fn(),
       delete: jest.fn(),
       find: jest.fn(),
@@ -42,7 +47,6 @@ describe('ActionService', () => {
     mockStorage = { put: jest.fn(), get: jest.fn().mockResolvedValue({ stream: 's', size: 1 }), exists: jest.fn().mockResolvedValue(true), delete: jest.fn() };
     mockAudioRepo = {
       create: jest.fn((data: any) => ({ ...data })),
-      save: jest.fn(async (data: any) => ({ id: 'aud-1', ...data })),
       findOne: jest.fn(),
     };
 
@@ -52,6 +56,7 @@ describe('ActionService', () => {
         { provide: getRepositoryToken(ActionEntity), useValue: mockActionRepo },
         { provide: getRepositoryToken(AudioEntity), useValue: mockAudioRepo },
         { provide: 'STORAGE_SERVICE', useValue: mockStorage },
+        { provide: AiJobService, useValue: mockAiJobs },
         { provide: EmergencyService, useValue: mockEmergencyService },
         {
           provide: EmergencyAccessService,
@@ -90,6 +95,20 @@ describe('ActionService', () => {
       expect(mockAudioRepo.create).toHaveBeenCalledWith(expect.objectContaining({ pathAudio: 'audios/user-1/emg-1/audio_1.m4a' }));
     });
 
+    it('encola el audio en la misma transacción que lo guarda (T5.3)', async () => {
+      mockActionRepo.findOne.mockResolvedValue({ id: 'act-1' });
+      await service.create(withAudio('audios/user-1/emg-1/audio_1.m4a'), 'user-1', 'basic');
+      expect(mockAiJobs.enqueueAudio).toHaveBeenCalledWith(mockManager, 'aud-1');
+    });
+
+    it('al adjuntar un audio a una acción existente también lo encola', async () => {
+      mockActionRepo.findOne.mockResolvedValue({ id: 'act-1', emergency: active });
+      const dto = { pathAudio: 'audios/user-1/emg-1/audio_1.m4a' };
+      await service.attachAudioToAction('act-1', dto, 'user-1', 'basic');
+      expect(mockAiJobs.enqueueAudio).toHaveBeenCalledWith(mockManager, 'aud-1');
+      expect(mockManager.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'act-1', source: 'voice' }));
+    });
+
     it.each([
       ['de otro usuario', 'audios/otro-user/emg-1/audio_1.m4a'],
       ['de otra emergencia', 'audios/user-1/emg-2/audio_1.m4a'],
@@ -97,7 +116,7 @@ describe('ActionService', () => {
       ['con ..', 'audios/user-1/emg-1/../../otro-user/emg-1/a.m4a'],
     ])('rechaza un pathAudio %s', async (_case, pathAudio) => {
       await expect(service.create(withAudio(pathAudio), 'user-1', 'basic')).rejects.toThrow(BadRequestException);
-      expect(mockAudioRepo.save).not.toHaveBeenCalled();
+      expect(mockManager.save).not.toHaveBeenCalled();
     });
 
     it('rechaza un audio propio que no existe en el almacenamiento', async () => {
@@ -141,7 +160,7 @@ describe('ActionService', () => {
       await expect(service.create(dto, 'user-1')).rejects.toThrow(
         'La emergencia está finalizada. No se permiten ediciones.',
       );
-      expect(mockActionRepo.save).not.toHaveBeenCalled();
+      expect(mockManager.save).not.toHaveBeenCalled();
     });
 
     it('lanza BadRequestException al crear acción para emergencia cancelada', async () => {
@@ -158,7 +177,7 @@ describe('ActionService', () => {
       await expect(service.create(dto, 'user-1')).rejects.toThrow(
         'La emergencia está cancelada. No se permiten ediciones.',
       );
-      expect(mockActionRepo.save).not.toHaveBeenCalled();
+      expect(mockManager.save).not.toHaveBeenCalled();
     });
 
     it('permite crear acción para emergencia activa', async () => {
@@ -171,7 +190,8 @@ describe('ActionService', () => {
 
       const result = await service.create(dto, 'user-1');
 
-      expect(mockActionRepo.save).toHaveBeenCalled();
+      expect(mockManager.save).toHaveBeenCalled();
+      expect(mockAiJobs.enqueueAudio).not.toHaveBeenCalled(); // sin audio no hay nada que procesar
       expect(result.id).toBe('act-1');
     });
   });

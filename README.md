@@ -53,6 +53,9 @@ $ npm run test
 
 # test coverage
 $ npm run test:cov
+
+# cola de IA contra el PostgreSQL del .env (crea y borra la base sci_queue_test)
+$ npm run test:db
 ```
 
 Las pruebas E2E de punta a punta (API real + Postgres `sci_e2e` + interfaz web) viven en `front-sci/e2e` y se ejecutan desde ese repositorio con `pnpm e2e`.
