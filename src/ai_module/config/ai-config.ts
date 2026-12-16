@@ -29,6 +29,8 @@ export interface AiMockConfig {
 
 export interface AiConfig {
   readonly enabled: boolean;
+  /** Una nota más larga no se transcribe: en terreno duran segundos, y los proveedores cobran por tiempo. */
+  readonly maxAudioSeconds: number;
   readonly stt: AiStageConfig;
   readonly extraction: AiStageConfig;
   readonly mock: AiMockConfig;
@@ -45,6 +47,7 @@ const stage = (prefix: string) => ({
 
 const schema = Joi.object({
   AI_ENABLED: Joi.boolean().default(false),
+  AI_MAX_AUDIO_SECONDS: Joi.number().integer().min(1).max(7200).default(300),
   ...stage('AI_STT'),
   ...stage('AI_EXTRACTION'),
   AI_MOCK_DELAY_MS: Joi.number().integer().min(0).max(600_000).default(0),
@@ -75,6 +78,7 @@ export function readAiConfig(env: EnvLike = process.env): AiConfig {
   });
   return {
     enabled: value.AI_ENABLED,
+    maxAudioSeconds: value.AI_MAX_AUDIO_SECONDS,
     stt: readStage('AI_STT'),
     extraction: readStage('AI_EXTRACTION'),
     mock: {

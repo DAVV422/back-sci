@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { AiProviderError } from '../ai-provider.error';
 import { AiMockConfig, MOCK_PROVIDER } from '../config/ai-config';
 import {
   SpeechToTextProvider,
@@ -7,6 +8,9 @@ import {
   TranscriptionResult,
 } from '../interfaces/speech-to-text-provider.interface';
 import { simulateCall } from './simulate-call';
+
+/** Un guion que empieza así falla de forma definitiva, para probar ese caso en las pantallas. */
+const FAILURE_MARK = '[error]';
 
 export const MOCK_TRANSCRIPT = 'Transcripción simulada: equipo en el lugar, sin novedades.';
 
@@ -19,6 +23,7 @@ export class MockSpeechToTextProvider implements SpeechToTextProvider {
   async transcribe(input: TranscriptionInput, signal?: AbortSignal): Promise<TranscriptionResult> {
     await simulateCall(this.config, signal);
     const text = (await this.script(input.fileName)) ?? MOCK_TRANSCRIPT;
+    if (text.startsWith(FAILURE_MARK)) throw new AiProviderError('Fallo simulado por el guion.', { retryable: false });
     return { text, confidence: text ? 1 : undefined, billedSeconds: input.durationSeconds };
   }
 

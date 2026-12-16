@@ -74,6 +74,16 @@ export class AudioEntity extends BaseEntity {
   })
   transcription?: string;
 
+  /** De 0 a 1, si el proveedor la informa. */
+  @Column({ name: 'transcription_confidence', type: 'numeric', precision: 4, scale: 3, nullable: true })
+  transcriptionConfidence?: number | null;
+
+  @Column({ name: 'transcribed_at', type: 'timestamptz', nullable: true })
+  transcribedAt?: Date | null;
+
+  @Column({ name: 'transcription_provider', type: 'varchar', length: 50, nullable: true })
+  transcriptionProvider?: string | null;
+
   @Column({
     name: 'nlp_extracted_data',
     type: 'jsonb',
