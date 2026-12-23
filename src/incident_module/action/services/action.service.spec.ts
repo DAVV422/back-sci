@@ -1,10 +1,13 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Readable } from 'node:stream';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 
 import { ActionService } from './action.service';
 import { ActionEntity } from '../entities/action.entity';
 import { AudioEntity } from '../entities/audio.entity';
+jest.mock('../../../common/services/storage/audio-duration', () => ({ measureAudioSeconds: jest.fn() }));
+import { measureAudioSeconds } from '../../../common/services/storage/audio-duration';
 import { AiJobService } from '../../../ai_module/queue/ai-job.service';
 import { EmergencyService } from '../../../organization_module/emergency/services/emergency.service';
 import { EmergencyAccessService } from '../../../organization_module/emergency/services/emergency-access.service';
@@ -44,7 +47,7 @@ describe('ActionService', () => {
       find: jest.fn(),
     };
 
-    mockStorage = { put: jest.fn(), get: jest.fn().mockResolvedValue({ stream: 's', size: 1 }), exists: jest.fn().mockResolvedValue(true), delete: jest.fn() };
+    mockStorage = { put: jest.fn(), get: jest.fn(async () => ({ stream: Readable.from([Buffer.from('audio')]), size: 5 })), exists: jest.fn().mockResolvedValue(true), delete: jest.fn() };
     mockAudioRepo = {
       create: jest.fn((data: any) => ({ ...data })),
       findOne: jest.fn(),
@@ -98,14 +101,23 @@ describe('ActionService', () => {
     it('encola el audio en la misma transacción que lo guarda (T5.3)', async () => {
       mockActionRepo.findOne.mockResolvedValue({ id: 'act-1' });
       await service.create(withAudio('audios/user-1/emg-1/audio_1.m4a'), 'user-1', 'basic');
-      expect(mockAiJobs.enqueueAudio).toHaveBeenCalledWith(mockManager, 'aud-1');
+      expect(mockAiJobs.enqueueAudio).toHaveBeenCalledWith(mockManager, 'aud-1', 3);
+    });
+
+    it('la duración medida en el archivo reemplaza a la declarada y decide el análisis', async () => {
+      (measureAudioSeconds as jest.Mock).mockResolvedValueOnce(95.4);
+      mockActionRepo.findOne.mockResolvedValue({ id: 'act-1' });
+      await service.create(withAudio('audios/user-1/emg-1/audio_1.m4a'), 'user-1', 'basic');
+      expect(measureAudioSeconds).toHaveBeenCalledWith(Buffer.from('audio'), 'audio/mp4');
+      expect(mockManager.save).toHaveBeenCalledWith(expect.objectContaining({ pathAudio: 'audios/user-1/emg-1/audio_1.m4a', duration: 95.4 }));
+      expect(mockAiJobs.enqueueAudio).toHaveBeenCalledWith(mockManager, 'aud-1', 95.4);
     });
 
     it('al adjuntar un audio a una acción existente también lo encola', async () => {
       mockActionRepo.findOne.mockResolvedValue({ id: 'act-1', emergency: active });
       const dto = { pathAudio: 'audios/user-1/emg-1/audio_1.m4a' };
       await service.attachAudioToAction('act-1', dto, 'user-1', 'basic');
-      expect(mockAiJobs.enqueueAudio).toHaveBeenCalledWith(mockManager, 'aud-1');
+      expect(mockAiJobs.enqueueAudio).toHaveBeenCalledWith(mockManager, 'aud-1', null);
       expect(mockManager.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'act-1', source: 'voice' }));
     });
 

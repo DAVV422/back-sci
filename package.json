@@ -51,6 +51,7 @@
     "joi": "^17.12.3",
     "leaflet": "^1.9.4",
     "multer": "^2.5.0",
+    "music-metadata": "^13.6.4",
     "nestjs-pino": "^4.6.1",
     "nodemailer": "^10.0.13",
     "pg": "^8.11.5",

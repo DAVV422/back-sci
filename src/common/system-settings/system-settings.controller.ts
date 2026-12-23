@@ -32,7 +32,7 @@ export class SystemSettingsController {
       success: true,
       statusCode: 200,
       message: 'Parámetros guardados.',
-      data: await this.settings.update({ images: dto.images }, userId),
+      data: await this.settings.update({ images: dto.images, ai: dto.ai }, userId),
     };
   }
 }

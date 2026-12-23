@@ -20,15 +20,13 @@ const toConfidence = (value?: number): number | null =>
   Number.isFinite(value) && value >= 0 && value <= 1 ? value : null;
 
 /**
- * Voz a texto (T5.4). Hay dos motivos para `skipped`, y `transcription` los distingue: vacía si no se
- * reconoció voz; sin valor si la nota pasa de `AI_MAX_AUDIO_SECONDS` y no se envió.
+ * Voz a texto (T5.4). El límite de duración ya se aplicó al encolar: lo que llega aquí se analiza.
  */
 @Injectable()
 export class TranscribeStage implements StageHandler {
   readonly stage = 'transcribe';
   readonly provider: string;
   readonly config: AiStageConfig;
-  private readonly maxSeconds: number;
 
   constructor(
     @InjectRepository(AudioEntity) private readonly audios: Repository<AudioEntity>,
@@ -39,16 +37,12 @@ export class TranscribeStage implements StageHandler {
   ) {
     this.provider = stt.name;
     this.config = config.stt;
-    this.maxSeconds = config.maxAudioSeconds;
   }
 
   async run(audioId: string, signal: AbortSignal): Promise<StageResult> {
     const audio = await this.audios.findOne({ where: { id: audioId }, relations: ['action'] });
     // Una nota que se borró mientras esperaba no debe salir del servidor.
-    if (!audio || audio.isDeleted || audio.action?.isDeleted) return { audioStatus: 'skipped' };
-
-    const duration = Number(audio.duration) || undefined;
-    if (duration > this.maxSeconds) return { audioStatus: 'skipped' };
+    if (!audio || audio.isDeleted || audio.action?.isDeleted) return { audioStatus: 'skipped', skipReason: 'deleted' };
 
     const key = audioKeyFromPath(audio.pathAudio);
     const result = await this.stt.transcribe(
@@ -56,7 +50,7 @@ export class TranscribeStage implements StageHandler {
         audio: await this.read(key),
         mimeType: AUDIO_TYPES[path.extname(key).toLowerCase()] ?? 'application/octet-stream',
         fileName: audio.fileName,
-        durationSeconds: duration,
+        durationSeconds: Number(audio.duration) || undefined,
         language: LANGUAGE,
         hints: await this.vocabulary.transcriptionHints(),
       },
@@ -66,6 +60,7 @@ export class TranscribeStage implements StageHandler {
     const transcription = result.text.replace(/\0/g, '').trim();
     return {
       audioStatus: transcription ? 'extracting' : 'skipped',
+      skipReason: transcription ? undefined : 'no_speech',
       next: transcription ? 'extract' : undefined,
       usage: { billedSeconds: result.billedSeconds },
       save: async (manager) => {

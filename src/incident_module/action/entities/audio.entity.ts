@@ -2,7 +2,7 @@ import { Column, Entity, JoinColumn, ManyToOne, OneToOne } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { EmergencyEntity } from '../../../organization_module/emergency/entities/emergency.entity';
 import { UserEntity } from '../../../user/entities/user.entity';
-import type { AudioAiStatus } from '../../../ai_module/queue/ai-status';
+import type { AiSkipReason, AudioAiStatus } from '../../../ai_module/queue/ai-status';
 import { ActionEntity } from './action.entity';
 
 @Entity({ name: 'audio' })
@@ -38,6 +38,10 @@ export class AudioEntity extends BaseEntity {
   /** En qué va su procesamiento (T5.3). Null: se guardó con la IA apagada. Lo mantiene `AiJobService`. */
   @Column({ name: 'ai_status', type: 'varchar', length: 30, nullable: true, insert: false, update: false })
   aiStatus?: AudioAiStatus | null;
+
+  /** Con `aiStatus = 'skipped'`, el motivo. */
+  @Column({ name: 'ai_skip_reason', type: 'varchar', length: 30, nullable: true, insert: false, update: false })
+  aiSkipReason?: AiSkipReason | null;
 
   @Column({
     name: 'file_name',

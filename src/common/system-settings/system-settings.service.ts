@@ -15,9 +15,21 @@ export interface ImageSettings {
   readonly maxLongSidePx: number;
 }
 
+/** Notas de voz (T5.4). */
+export interface AiSettings {
+  /** Una nota más larga no se analiza con IA: queda solo para escuchar. 0 = sin límite. */
+  readonly maxAudioSeconds: number;
+}
+
 export interface SystemSettings {
   readonly images: ImageSettings;
+  readonly ai: AiSettings;
 }
+
+/** 90 s: una nota de terreno dura de 15 a 60. 0 desactiva el límite; si no, de 10 s a una hora. */
+export const AI_MAX_AUDIO_SECONDS = { default: 90, min: 10, max: 3600, key: 'ai.maxAudioSeconds' } as const;
+const validAudioLimit = (value: unknown): value is number =>
+  Number.isInteger(value) && (value === 0 || ((value as number) >= AI_MAX_AUDIO_SECONDS.min && (value as number) <= AI_MAX_AUDIO_SECONDS.max));
 
 /** Rango válido de cada parámetro numérico. */
 interface NumericDefinition {
@@ -39,6 +51,7 @@ const storageKey = (key: keyof ImageSettings) => `images.${key}`;
 
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   images: Object.fromEntries(IMAGE_KEYS.map(k => [k, IMAGE_SETTING_DEFINITIONS[k].default])) as unknown as ImageSettings,
+  ai: { maxAudioSeconds: AI_MAX_AUDIO_SECONDS.default },
 };
 
 /** Límites de imágenes vigentes para una emergencia (los suyos o los del sistema). */
@@ -76,6 +89,11 @@ export class SystemSettingsService {
     return (await this.get()).images;
   }
 
+  /** Segundos máximos de una nota para analizarla con IA, o `null` si no hay límite. */
+  async getAudioLimitSeconds(): Promise<number | null> {
+    return (await this.get()).ai.maxAudioSeconds || null;
+  }
+
   /** Con la fecha de la última edición, para la pantalla del suadmin. */
   async getWithMeta(): Promise<SystemSettings & { updatedAt: Date | null }> {
     const { settings, updatedAt } = await this.load();
@@ -83,7 +101,7 @@ export class SystemSettingsService {
   }
 
   /** Cambia solo los valores indicados. Valida rangos y que las oficiales no superen las subidas. */
-  async update(changes: { images?: Partial<ImageSettings> }, userId: string): Promise<SystemSettings & { updatedAt: Date | null }> {
+  async update(changes: { images?: Partial<ImageSettings>; ai?: Partial<AiSettings> }, userId: string): Promise<SystemSettings & { updatedAt: Date | null }> {
     const current = await this.getImageSettings();
     const images = { ...current, ...stripUndefined(changes.images ?? {}) };
     for (const key of IMAGE_KEYS) assertInRange(key, images[key]);
@@ -91,12 +109,25 @@ export class SystemSettingsService {
       throw new BadRequestException('Las imágenes oficiales no pueden superar el máximo de imágenes por emergencia.');
     }
 
-    const changed = IMAGE_KEYS.filter(k => images[k] !== current[k]);
+    const audioLimit = changes.ai?.maxAudioSeconds;
+    if (audioLimit !== undefined && !validAudioLimit(audioLimit)) {
+      throw new BadRequestException(
+        `El límite de análisis de notas de voz debe ser 0 (sin límite) o un número entero entre ${AI_MAX_AUDIO_SECONDS.min} y ${AI_MAX_AUDIO_SECONDS.max} segundos.`,
+      );
+    }
+
+    const changed: { key: string; value: number }[] = IMAGE_KEYS.filter(k => images[k] !== current[k]).map(k => ({
+      key: storageKey(k),
+      value: images[k],
+    }));
+    if (audioLimit !== undefined && audioLimit !== (await this.get()).ai.maxAudioSeconds) {
+      changed.push({ key: AI_MAX_AUDIO_SECONDS.key, value: audioLimit });
+    }
     if (changed.length) {
       await this.repository.save(
-        changed.map(k => this.repository.create({ key: storageKey(k), value: images[k], updatedBy: { id: userId } as never })),
+        changed.map(({ key, value }) => this.repository.create({ key, value, updatedBy: { id: userId } as never })),
       );
-      this.logger.log(`[update] Parámetros cambiados por ${userId}: ${changed.map(k => `${storageKey(k)}=${images[k]}`).join(', ')}`);
+      this.logger.log(`[update] Parámetros cambiados por ${userId}: ${changed.map(({ key, value }) => `${key}=${value}`).join(', ')}`);
     }
     this.cache = null;
     return this.getWithMeta();
@@ -140,8 +171,10 @@ export class SystemSettingsService {
       // Un valor guardado fuera de rango (edición a mano en la base) no rompe nada: vale el defecto.
       if (Number.isInteger(value) && value >= def.min && value <= def.max) images[key] = value;
     }
+    const storedLimit = Number(byKey.get(AI_MAX_AUDIO_SECONDS.key)?.value);
+    const ai = { maxAudioSeconds: validAudioLimit(storedLimit) ? storedLimit : AI_MAX_AUDIO_SECONDS.default };
     const updatedAt = rows.reduce<Date | null>((latest, r) => (!latest || r.updatedAt > latest ? r.updatedAt : latest), null);
-    this.cache = { settings: { images }, updatedAt };
+    this.cache = { settings: { images, ai }, updatedAt };
     return this.cache;
   }
 }

@@ -27,6 +27,7 @@ describe('SystemSettingsService', () => {
   it('sin filas usa los valores por defecto: 50 subidas, 10 oficiales, 15 días, 2560 px', async () => {
     expect(await service.get()).toEqual({
       images: { uploadLimitPerEmergency: 50, officialLimitPerEmergency: 10, purgeAfterDays: 15, maxLongSidePx: 2560 },
+      ai: { maxAudioSeconds: 90 },
     });
     expect(DEFAULT_SYSTEM_SETTINGS.images.uploadLimitPerEmergency).toBe(50);
   });
@@ -66,6 +67,21 @@ describe('SystemSettingsService', () => {
     await service.update({ images: { uploadLimitPerEmergency: 20 } }, 'u');
     await expect(service.update({ images: { officialLimitPerEmergency: 21 } }, 'u')).rejects.toThrow(BadRequestException);
     await expect(service.update({ images: { uploadLimitPerEmergency: 5 } }, 'u')).rejects.toThrow('no pueden superar');
+  });
+
+  it('límite de notas de voz: 90 s por defecto, 0 lo quita, y no admite valores sueltos', async () => {
+    expect(await service.getAudioLimitSeconds()).toBe(90);
+    await service.update({ ai: { maxAudioSeconds: 0 } }, 'u');
+    expect(await service.getAudioLimitSeconds()).toBeNull();
+    expect(repo.save).toHaveBeenLastCalledWith([expect.objectContaining({ key: 'ai.maxAudioSeconds', value: 0 })]);
+    await service.update({ ai: { maxAudioSeconds: 120 } }, 'u');
+    expect(await service.getAudioLimitSeconds()).toBe(120);
+    for (const bad of [5, 3601, 1.5, -1]) {
+      await expect(service.update({ ai: { maxAudioSeconds: bad } }, 'u')).rejects.toThrow('0 (sin límite)');
+    }
+    rows = [{ key: 'ai.maxAudioSeconds', value: 4, updatedAt: new Date() }];
+    service.invalidate();
+    expect(await service.getAudioLimitSeconds()).toBe(90);
   });
 
   it('un valor guardado a mano fuera de rango no rompe nada: vale el defecto', async () => {

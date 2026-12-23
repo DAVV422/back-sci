@@ -1,6 +1,6 @@
 import type { EntityManager } from 'typeorm';
 import type { AiStageConfig } from '../config/ai-config';
-import type { AiStage, AudioAiStatus } from '../queue/ai-status';
+import type { AiSkipReason, AiStage, AudioAiStatus } from '../queue/ai-status';
 
 /** Token de inyección: las etapas que el trabajador atiende. */
 export const STAGE_HANDLERS = 'STAGE_HANDLERS';
@@ -8,6 +8,8 @@ export const STAGE_HANDLERS = 'STAGE_HANDLERS';
 export interface StageResult {
   /** Estado del audio al terminar esta etapa. */
   readonly audioStatus: AudioAiStatus;
+  /** Con `skipped`, por qué. */
+  readonly skipReason?: AiSkipReason;
   /** Etapa siguiente, si hay. */
   readonly next?: AiStage;
   /** Guarda lo obtenido, en la transacción que cierra el trabajo. */

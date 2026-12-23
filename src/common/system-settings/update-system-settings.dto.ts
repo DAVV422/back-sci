@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, Max, Min, ValidateNested } from 'class-validator';
-import { IMAGE_SETTING_DEFINITIONS as D } from './system-settings.service';
+import { AI_MAX_AUDIO_SECONDS, IMAGE_SETTING_DEFINITIONS as D } from './system-settings.service';
 
 const range = (key: keyof typeof D) => ({
   message: `${D[key].label} debe ser un número entero entre ${D[key].min} y ${D[key].max}.`,
@@ -37,6 +37,19 @@ export class UpdateImageSettingsDto {
   maxLongSidePx?: number;
 }
 
+export class UpdateAiSettingsDto {
+  @ApiProperty({
+    required: false,
+    description: `Segundos. 0 = sin límite; si no, de ${AI_MAX_AUDIO_SECONDS.min} a ${AI_MAX_AUDIO_SECONDS.max}.`,
+    example: AI_MAX_AUDIO_SECONDS.default,
+  })
+  @IsOptional()
+  @IsInt({ message: 'El límite de análisis de notas de voz debe ser un número entero de segundos.' })
+  @Min(0, { message: 'El límite de análisis de notas de voz no puede ser negativo.' })
+  @Max(AI_MAX_AUDIO_SECONDS.max, { message: `El límite de análisis de notas de voz no puede pasar de ${AI_MAX_AUDIO_SECONDS.max} segundos.` })
+  maxAudioSeconds?: number;
+}
+
 /** `PATCH /api/system-settings` (solo suadmin): cambia solo lo que se envía. */
 export class UpdateSystemSettingsDto {
   @ApiProperty({ type: UpdateImageSettingsDto, required: false })
@@ -44,4 +57,10 @@ export class UpdateSystemSettingsDto {
   @ValidateNested()
   @Type(() => UpdateImageSettingsDto)
   images?: UpdateImageSettingsDto;
+
+  @ApiProperty({ type: UpdateAiSettingsDto, required: false })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => UpdateAiSettingsDto)
+  ai?: UpdateAiSettingsDto;
 }

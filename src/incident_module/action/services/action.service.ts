@@ -9,6 +9,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import * as path from 'path';
+import { buffer } from 'node:stream/consumers';
 
 import { CreateActionDto } from './../dto/create-action.dto';
 import { CreateAudioDto } from './../dto/create-audio.dto';
@@ -22,6 +23,7 @@ import { EmergencyAccessService } from '../../../organization_module/emergency/s
 import { IStorageService, StoredObject } from '../../../common/interfaces/storage.interface';
 import { AUDIO_FOLDER, audioKeyFromPath } from '../../../common/services/storage/storage-keys';
 import { AUDIO_TYPES } from '../../../common/services/storage/stored-files';
+import { measureAudioSeconds } from '../../../common/services/storage/audio-duration';
 
 export interface AudioFile {
   object: StoredObject;
@@ -62,10 +64,22 @@ export class ActionService {
     return key;
   }
 
+  /**
+   * La duración se mide en el archivo: decide si la nota se analiza con IA. Si no se puede medir,
+   * queda la que declaró el cliente.
+   */
+  private async measureDuration(audio: AudioEntity): Promise<void> {
+    const key = audio.pathAudio;
+    const mimeType = AUDIO_TYPES[path.extname(key).toLowerCase()] ?? 'application/octet-stream';
+    const { stream } = await this.storageService.get(key);
+    const measured = await measureAudioSeconds(await buffer(stream), mimeType);
+    if (measured) audio.duration = measured;
+  }
+
   /** Guarda el audio y, con la IA encendida, encola su transcripción en la misma transacción. */
   private async saveAudio(manager: EntityManager, audio: AudioEntity): Promise<AudioEntity> {
     const saved = await manager.save(audio);
-    await this.aiJobs.enqueueAudio(manager, saved.id);
+    await this.aiJobs.enqueueAudio(manager, saved.id, Number(saved.duration) || null);
     return saved;
   }
 
@@ -149,6 +163,7 @@ export class ActionService {
         user: user,
       });
 
+      if (newAudio) await this.measureDuration(newAudio);
       // Audio, trabajo de IA y acción, todo o nada.
       const savedAction = await this.actionRepository.manager.transaction(async (manager) => {
         if (newAudio) action.audio = await this.saveAudio(manager, newAudio);
@@ -192,6 +207,7 @@ export class ActionService {
       });
 
       action.source = 'voice';
+      await this.measureDuration(audio);
       await this.actionRepository.manager.transaction(async (manager) => {
         action.audio = await this.saveAudio(manager, audio);
         await manager.save(action);

@@ -1,9 +1,10 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
+import { SystemSettingsService } from '../../common/system-settings/system-settings.service';
 import { AI_CONFIG, AiConfig } from '../config/ai-config';
 import { StageResult } from '../stages/stage-handler.interface';
-import { AiStage, AudioAiStatus, RUNNING_STATUS } from './ai-status';
+import { AiSkipReason, AiStage, AudioAiStatus, RUNNING_STATUS } from './ai-status';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -47,14 +48,19 @@ export class AiJobService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     @Inject(AI_CONFIG) private readonly config: AiConfig,
+    private readonly settings: SystemSettingsService,
   ) {}
 
   /**
    * Encola la transcripción de un audio nuevo, en la transacción que lo guarda: no quedan audios sin
-   * trabajo ni trabajos sin audio. Con la IA apagada no hace nada.
+   * trabajo ni trabajos sin audio. Con la IA apagada no hace nada. Una nota más larga que el límite
+   * de los parámetros del sistema, o de duración desconocida, se guarda igual pero no se analiza.
    */
-  async enqueueAudio(manager: EntityManager, audioId: string): Promise<void> {
+  async enqueueAudio(manager: EntityManager, audioId: string, durationSeconds: number | null): Promise<void> {
     if (!this.config.enabled) return;
+    const limit = await this.settings.getAudioLimitSeconds();
+    if (limit !== null && !durationSeconds) return this.setAudioStatus(manager, audioId, 'skipped', 'unknown_duration');
+    if (limit !== null && durationSeconds > limit) return this.setAudioStatus(manager, audioId, 'skipped', 'too_long');
     await this.insert(manager, audioId, 'transcribe');
     await this.setAudioStatus(manager, audioId, 'queued');
   }
@@ -99,7 +105,7 @@ export class AiJobService {
       );
       if (!affected) return false;
       await result.save?.(manager);
-      await this.setAudioStatus(manager, job.audioId, result.audioStatus);
+      await this.setAudioStatus(manager, job.audioId, result.audioStatus, result.skipReason);
       if (result.next) await this.insert(manager, job.audioId, result.next);
       return true;
     });
@@ -195,7 +201,12 @@ export class AiJobService {
     );
   }
 
-  private async setAudioStatus(manager: EntityManager, audioId: string, status: AudioAiStatus): Promise<void> {
-    await manager.query(`UPDATE audio SET ai_status = $2 WHERE id = $1`, [audioId, status]);
+  private async setAudioStatus(
+    manager: EntityManager,
+    audioId: string,
+    status: AudioAiStatus,
+    skipReason: AiSkipReason | null = null,
+  ): Promise<void> {
+    await manager.query(`UPDATE audio SET ai_status = $2, ai_skip_reason = $3 WHERE id = $1`, [audioId, status, skipReason]);
   }
 }

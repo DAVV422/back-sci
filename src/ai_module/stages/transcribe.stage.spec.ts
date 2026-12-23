@@ -51,19 +51,10 @@ describe('TranscribeStage', () => {
     expect(update.mock.calls[0][2]).toMatchObject({ transcription: 'Hola', transcriptionConfidence: null });
   });
 
-  it('una nota de más de AI_MAX_AUDIO_SECONDS no se lee ni se envía', async () => {
-    stored.duration = '300.00';
-    expect((await stage.run('a1', signal)).audioStatus).toBe('extracting');
-    stt.transcribe.mockClear();
-    stored.duration = '300.50';
-    expect(await stage.run('a1', signal)).toEqual({ audioStatus: 'skipped' });
-    expect(stt.transcribe).not.toHaveBeenCalled();
-  });
-
   it('sin voz reconocida no sigue a la extracción', async () => {
     stt.transcribe.mockResolvedValue({ text: '  ' });
     const result = await stage.run('a1', signal);
-    expect(result.audioStatus).toBe('skipped');
+    expect(result).toMatchObject({ audioStatus: 'skipped', skipReason: 'no_speech' });
     expect(result.next).toBeUndefined();
   });
 
@@ -73,7 +64,7 @@ describe('TranscribeStage', () => {
     ['el audio inexistente', null],
   ])('con %s no envía nada al proveedor', async (_case, value) => {
     stored = value;
-    expect(await stage.run('a1', signal)).toEqual({ audioStatus: 'skipped' });
+    expect(await stage.run('a1', signal)).toEqual({ audioStatus: 'skipped', skipReason: 'deleted' });
     expect(stt.transcribe).not.toHaveBeenCalled();
   });
 

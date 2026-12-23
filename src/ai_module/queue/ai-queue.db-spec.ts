@@ -17,6 +17,8 @@ import { AiWorkerService } from './ai-worker.service';
 const TEST_DATABASE = 'sci_queue_test';
 const config = readAiConfig({ AI_ENABLED: 'true' });
 const TIMEOUT_MS = config.stt.timeoutMs;
+let audioLimit: number | null = 90;
+const settings = { getAudioLimitSeconds: async () => audioLimit };
 
 async function adminQuery(sql: string): Promise<void> {
   const admin = await new DataSource({
@@ -59,7 +61,7 @@ describe('Cola de IA (PostgreSQL)', () => {
     [{ id: emergencyId }] = await db.query(
       `INSERT INTO emergency (code, name, date, hour, type) VALUES ('T-1', 'Prueba', '2026-12-16', '10:00', 'incendio') RETURNING id`,
     );
-    jobs = new AiJobService(db, config);
+    jobs = new AiJobService(db, config, settings as any);
   }, 120_000);
 
   afterAll(async () => {
@@ -78,7 +80,7 @@ describe('Cola de IA (PostgreSQL)', () => {
   };
   const queueAudio = async (): Promise<string> => {
     const id = await insertAudio();
-    await db.transaction((manager) => jobs.enqueueAudio(manager, id));
+    await db.transaction((manager) => jobs.enqueueAudio(manager, id, 30));
     return id;
   };
   const job = async (audioId: string, stage: AiStage = 'transcribe') =>
@@ -100,7 +102,7 @@ describe('Cola de IA (PostgreSQL)', () => {
   describe('AiJobService', () => {
     it('encola y deja el audio en espera; repetirlo no duplica', async () => {
       const id = await queueAudio();
-      await jobs.enqueueAudio(db.manager, id);
+      await jobs.enqueueAudio(db.manager, id, 30);
       expect(await db.query(`SELECT stage, status, attempts, max_attempts FROM ai_job`)).toEqual([
         { stage: 'transcribe', status: 'pending', attempts: 0, max_attempts: RETRY_DELAYS_MS.length + 1 },
       ]);
@@ -109,16 +111,34 @@ describe('Cola de IA (PostgreSQL)', () => {
 
     it('con la IA apagada no crea trabajos', async () => {
       const id = await insertAudio();
-      await new AiJobService(db, readAiConfig({})).enqueueAudio(db.manager, id);
+      await new AiJobService(db, readAiConfig({}), settings as any).enqueueAudio(db.manager, id, 30);
       expect(await job(id)).toBeUndefined();
       expect((await audio(id)).ai_status).toBeNull();
+    });
+
+    it('más larga que el límite, o sin duración conocida, se guarda sin analizar; sin límite, todo se analiza', async () => {
+      const cases: [number | null, number | null, string, string | null][] = [
+        [90, 90, 'queued', null],
+        [90, 90.5, 'skipped', 'too_long'],
+        [90, null, 'skipped', 'unknown_duration'],
+        [null, 3000, 'queued', null],
+        [null, null, 'queued', null],
+      ];
+      for (const [limit, duration, status, reason] of cases) {
+        audioLimit = limit;
+        const id = await insertAudio();
+        await db.transaction((manager) => jobs.enqueueAudio(manager, id, duration));
+        expect([limit, duration, (await audio(id)).ai_status, (await audio(id)).ai_skip_reason]).toEqual([limit, duration, status, reason]);
+        expect(!!(await job(id))).toBe(status === 'queued');
+      }
+      audioLimit = 90;
     });
 
     it('si la transacción del audio se deshace, no queda trabajo', async () => {
       const id = await insertAudio();
       await expect(
         db.transaction(async (manager) => {
-          await jobs.enqueueAudio(manager, id);
+          await jobs.enqueueAudio(manager, id, 30);
           throw new Error('falla al guardar la acción');
         }),
       ).rejects.toThrow('falla al guardar');
